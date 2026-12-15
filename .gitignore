@@ -1,7 +1,5 @@
 node_modules/
 config/notify.json
-data/orders.json
-data/menu.json
 data/*.broken-*
 data/*.tmp
 .DS_Store

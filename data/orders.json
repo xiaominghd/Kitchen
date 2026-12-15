@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "nextNumber": 1002,
+  "orders": [
+    {
+      "id": "ord_cbbe9eaa-117b-437c-ac40-b6c5800ab9e7",
+      "number": 1001,
+      "items": [
+        {
+          "id": "tomato-beef",
+          "name": "番茄牛腩煲",
+          "emoji": "🍅",
+          "minutes": 40,
+          "qty": 1
+        },
+        {
+          "id": "mapo-tofu",
+          "name": "麻婆豆腐",
+          "emoji": "🥘",
+          "minutes": 15,
+          "qty": 1
+        }
+      ],
+      "note": "",
+      "serveAfterMinutes": 0,
+      "status": "pending",
+      "createdAt": "2026-12-15T13:23:58.626Z",
+      "updatedAt": "2026-12-15T13:23:58.626Z"
+    }
+  ]
+}
