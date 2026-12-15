@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#121315">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="小两口食堂后厨操作台：接单、开饭和菜单管理。">
+  <title>后厨操作台 · 小两口食堂</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/kitchen.css">
+</head>
+<body>
+  <a class="k-skip" href="#main">跳到主要内容</a>
+
+  <header class="k-topbar">
+    <div class="k-topbar-inner">
+      <a class="k-brand" href="/kitchen" aria-label="小两口食堂 后厨操作台">
+        <span class="k-brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 48 48">
+            <rect width="48" height="48" rx="14" fill="#E7633C"/>
+            <path d="M17.5 14c-2-2 2-3 0-5M24 15c-2-2 2-3 0-5M30.5 14c-2-2 2-3 0-5" fill="none" stroke="#FFF6E8" stroke-width="2" stroke-linecap="round" opacity=".9"/>
+            <path d="M10.5 23h27c-.5 7-5.5 12.5-13.5 12.5S11 30 10.5 23Z" fill="#FFF6E8"/>
+            <path d="M21.4 28.7c-2.2-1.4-3.5-2.6-3.5-4a1.85 1.85 0 0 1 3.5-.75 1.85 1.85 0 0 1 3.5.75c0 1.4-1.3 2.6-3.5 4Z" fill="#E7633C"/>
+          </svg>
+        </span>
+        <span class="k-brand-copy">
+          <strong>小两口食堂</strong>
+          <small>后厨操作台</small>
+        </span>
+      </a>
+
+      <div class="k-topbar-side">
+        <span class="k-connection" id="connection" data-state="connecting" role="status" aria-live="polite" title="与后厨服务的连接状态">
+          <i class="k-connection-dot" aria-hidden="true"></i>
+          <span id="connectionText">连接中</span>
+        </span>
+        <a class="k-order-link" href="/">
+          去点餐页
+          <svg class="k-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M5 12h13M13 6l6 6-6 6"/>
+          </svg>
+        </a>
+      </div>
+    </div>
+
+    <div class="k-stats" aria-label="厨房统计">
+      <div class="k-stat" id="statPending">
+        <span class="k-stat-label">待接单</span>
+        <strong class="k-stat-value" id="statPendingValue">0</strong>
+      </div>
+      <div class="k-stat" id="statCooking">
+        <span class="k-stat-label">正在做</span>
+        <strong class="k-stat-value" id="statCookingValue">0</strong>
+      </div>
+      <div class="k-stat" id="statDoneToday">
+        <span class="k-stat-label">今日开饭</span>
+        <strong class="k-stat-value" id="statDoneTodayValue">0</strong>
+      </div>
+    </div>
+  </header>
+
+  <nav class="k-tabbar" aria-label="后厨功能">
+    <div class="k-tabbar-inner" role="tablist" aria-label="后厨功能">
+      <button class="k-tab is-active" type="button" id="tabOrders" role="tab" aria-selected="true" aria-controls="panelOrders" tabindex="0" data-tab="orders">
+        <svg class="k-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M6 3.5h12v17l-2.2-1.4-1.9 1.4-1.9-1.4-1.9 1.4-1.9-1.4L6 20.5Z"/>
+          <path d="M9 8h6M9 12h6M9 16h3.5"/>
+        </svg>
+        <span>接单</span>
+        <span class="k-tab-badge" id="activeBadge" hidden>0</span>
+      </button>
+      <button class="k-tab" type="button" id="tabMenu" role="tab" aria-selected="false" aria-controls="panelMenu" tabindex="-1" data-tab="menu">
+        <svg class="k-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M5 5.5A1.5 1.5 0 0 1 6.5 4H19v16H6.5A1.5 1.5 0 0 1 5 18.5Z"/>
+          <path d="M9 8h6M9 12h4M5 16.5h5"/>
+        </svg>
+        <span>菜单管理</span>
+      </button>
+    </div>
+  </nav>
+
+  <main id="main" class="k-main">
+    <h1 class="k-sr-only">小两口食堂后厨操作台</h1>
+
+    <section id="bootScreen" class="k-boot" role="status" aria-live="polite">
+      <span class="k-spinner" id="bootSpinner" aria-hidden="true"></span>
+      <span class="k-boot-art" id="bootArt" aria-hidden="true" hidden>🍳</span>
+      <p id="bootText">正在打开后厨操作台…</p>
+      <p class="k-boot-detail" id="bootDetail" hidden></p>
+      <button class="k-btn k-btn-primary" id="bootRetry" type="button" data-action="boot-retry" hidden>重新连接</button>
+    </section>
+
+    <section id="panelOrders" class="k-panel" role="tabpanel" aria-labelledby="tabOrders" hidden>
+      <div class="k-panel-inner">
+        <section class="k-block" aria-labelledby="activeTitle">
+          <div class="k-block-head">
+            <div>
+              <h2 id="activeTitle">待处理小票</h2>
+              <p id="activeSummary">正在读取订单…</p>
+            </div>
+            <button class="k-btn k-btn-quiet k-btn-sm" id="refreshOrdersBtn" type="button" data-action="refresh">刷新</button>
+          </div>
+          <div class="k-tickets" id="tickets"></div>
+        </section>
+
+        <section class="k-block" aria-labelledby="historyTitle">
+          <div class="k-block-head">
+            <div>
+              <h2 id="historyTitle">厨房记录</h2>
+              <p id="historySummary">已经开饭和取消的订单会留在这里。</p>
+            </div>
+            <button class="k-text-btn k-text-btn-danger" id="clearHistoryBtn" type="button" data-action="clear-history">清空记录</button>
+          </div>
+          <div class="k-history" id="historyList"></div>
+        </section>
+      </div>
+    </section>
+
+    <section id="panelMenu" class="k-panel" role="tabpanel" aria-labelledby="tabMenu" hidden>
+      <div class="k-panel-inner">
+        <div class="k-notice" id="menuNotice" role="alert" hidden>
+          <span id="menuNoticeText"></span>
+          <button class="k-notice-close" type="button" data-action="dismiss-notice" aria-label="关闭提示">×</button>
+        </div>
+
+        <div class="k-menu-intro">
+          <div>
+            <h2>菜单管理</h2>
+            <p>改动会立即同步到点餐页，不用重启服务。</p>
+          </div>
+          <button class="k-btn k-btn-primary" id="addDishBtn" type="button" data-action="add-dish">
+            <svg class="k-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <path d="M12 5v14M5 12h14"/>
+            </svg>
+            新增菜品
+          </button>
+        </div>
+
+        <section class="k-block" aria-labelledby="categoryTitle">
+          <div class="k-block-head">
+            <div>
+              <h2 id="categoryTitle">分类</h2>
+              <p>还有菜品的分类，或最后一个分类，都不能删除。</p>
+            </div>
+            <button class="k-btn k-btn-ghost k-btn-sm" type="button" data-action="add-category">
+              <svg class="k-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <path d="M12 5v14M5 12h14"/>
+              </svg>
+              新增分类
+            </button>
+          </div>
+          <div class="k-categories" id="categoryList"></div>
+        </section>
+
+        <section class="k-block" aria-labelledby="dishTitle">
+          <div class="k-block-head">
+            <div>
+              <h2 id="dishTitle">菜品</h2>
+              <p id="dishSummary">正在读取菜单…</p>
+            </div>
+          </div>
+
+          <div class="k-toolbar">
+            <label class="k-search" for="dishSearch">
+              <svg class="k-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="6.5"/>
+                <path d="M16 16l4.5 4.5"/>
+              </svg>
+              <span class="k-sr-only">搜索菜品</span>
+              <input type="search" id="dishSearch" placeholder="搜菜名、标签、描述…" autocomplete="off" maxlength="40">
+            </label>
+            <div class="k-filter-chips" id="categoryFilter" role="group" aria-label="按分类筛选菜品"></div>
+          </div>
+
+          <div class="k-dish-grid" id="dishList"></div>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <footer class="k-footer">
+    <span>小两口食堂 · 后厨操作台</span>
+    <span class="k-footer-dot" aria-hidden="true">·</span>
+    <a href="/">去点餐页</a>
+  </footer>
+
+  <div class="k-sheet-overlay" id="sheetOverlay" hidden></div>
+
+  <div class="k-overlay" id="confirmOverlay" hidden>
+    <div class="k-confirm" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmText">
+      <div class="k-confirm-icon" aria-hidden="true">!</div>
+      <h2 id="confirmTitle">确定吗？</h2>
+      <p id="confirmText"></p>
+      <div class="k-confirm-actions">
+        <button class="k-btn k-btn-ghost" id="confirmCancelBtn" type="button" data-action="confirm-cancel">再想想</button>
+        <button class="k-btn k-btn-danger" id="confirmOkBtn" type="button" data-action="confirm-ok">确定</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="k-toast-stack" id="toastStack" role="status" aria-live="polite" aria-atomic="false"></div>
+
+  <noscript>
+    <div class="k-noscript">后厨操作台需要开启 JavaScript 才能使用。</div>
+  </noscript>
+
+  <script src="/kitchen.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+{
+  "publicBaseUrl": "http://39.96.217.54:8787",
+  "pushplus": {
+    "enabled": true,
+    "tokens": {
+      "kitchen": "",
+      "customer": ""
+    }
+  }
+}

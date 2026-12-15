@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#fbf3e6">
+  <meta name="description" content="小两口食堂点餐页：挑喜欢的菜，加进购物车，选个开饭时间，等大厨开火。">
+  <title>小两口食堂 · 今天想吃点什么</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/order.css">
+  <script>
+    // 兼容旧消息/旧书签里的厨房链接，直接转到独立接单页。
+    (function () {
+      function redirectLegacyKitchen() {
+        if (location.hash === '#chef' || location.hash === '#kitchen' || location.hash === '#/chef' || location.hash === '#/kitchen') {
+          location.replace('/kitchen');
+        }
+      }
+      redirectLegacyKitchen();
+      window.addEventListener('hashchange', redirectLegacyKitchen);
+    })();
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#menu">跳到今日菜单</a>
+
+  <header class="masthead">
+    <div class="masthead-inner">
+      <a class="brand" href="/" aria-label="小两口食堂 点餐首页">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 40 40" focusable="false">
+            <path d="M15.5 13.4c-1.4-1.4 1.4-2.1 0-3.6M21.5 13.8c-1.4-1.4 1.4-2.1 0-3.6" fill="none" stroke="#FFF6E8" stroke-width="1.5" stroke-linecap="round" opacity=".85"/>
+            <path d="M9.6 19.8h20.8c-.5 6.4-4.5 11-10.4 11s-9.9-4.6-10.4-11Z" fill="#FFF6E8"/>
+            <path d="M15.2 25.4c-1.8-1.2-2.9-2.1-2.9-3.3a1.5 1.5 0 0 1 2.9-.7 1.5 1.5 0 0 1 2.9.7c0 1.2-1.1 2.1-2.9 3.3Z" fill="#D96138"/>
+          </svg>
+        </span>
+        <span class="brand-copy">
+          <strong>小两口食堂</strong>
+          <small>一屋两人 · 三餐四季</small>
+        </span>
+      </a>
+
+      <div class="masthead-side">
+        <span class="connection" id="connection" data-state="connecting" role="status" aria-live="polite" title="与食堂服务的连接状态">
+          <i class="connection-dot" aria-hidden="true"></i>
+          <span id="connectionText">连接中</span>
+        </span>
+        <span class="date-stamp" id="dateStamp"></span>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" class="stage">
+    <div class="fatal-panel" id="fatalPanel" hidden></div>
+
+    <div id="appBody">
+      <section class="greeting" aria-labelledby="greetingTitle">
+        <div class="greeting-copy">
+          <p class="eyebrow eyebrow-light">TODAY'S TABLE</p>
+          <h1 id="greetingTitle"><span id="greetingWhen">今晚</span>，<br>想吃点什么？</h1>
+          <p class="greeting-text">不用端着，挑你馋的那几道。选好了，厨房就开火。</p>
+          <ul class="greeting-notes" aria-label="小食堂的规矩">
+            <li>两个人的分量</li>
+            <li>现点现做</li>
+            <li>慢慢吃</li>
+          </ul>
+        </div>
+        <div class="greeting-art" aria-hidden="true">
+          <div class="plate">
+            <span class="plate-emoji">🍲</span>
+          </div>
+          <span class="art-tag art-tag-one">好好吃饭</span>
+          <span class="art-tag art-tag-two">♡</span>
+        </div>
+      </section>
+
+      <div class="layout">
+        <aside class="table-rail" aria-label="这一桌" hidden>
+          <div id="orderSlot"></div>
+          <div id="memorySlot"></div>
+        </aside>
+
+        <section class="menu-board" id="menu" aria-labelledby="menuTitle">
+          <header class="menu-head">
+            <div>
+              <p class="eyebrow">TODAY'S MENU</p>
+              <h2 id="menuTitle" tabindex="-1">今日菜单</h2>
+              <p class="menu-summary" id="menuSummary">正在翻开菜单…</p>
+            </div>
+            <button class="btn btn-soft random-btn" id="randomBtn" type="button" data-action="random-dish" disabled>
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="8.6" cy="8.6" r=".85" fill="currentColor" stroke="none"/><circle cx="15.4" cy="8.6" r=".85" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r=".85" fill="currentColor" stroke="none"/><circle cx="8.6" cy="15.4" r=".85" fill="currentColor" stroke="none"/><circle cx="15.4" cy="15.4" r=".85" fill="currentColor" stroke="none"/></svg>
+              帮我选一道
+            </button>
+          </header>
+
+          <div class="menu-tools">
+            <div class="search-box">
+              <label class="sr-only" for="searchInput">搜索菜品</label>
+              <span class="search-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.8" cy="10.8" r="6.3"/><path d="M15.6 15.6 20 20"/></svg>
+              </span>
+              <input class="search-input" id="searchInput" type="search" placeholder="搜菜名、味道、描述……" autocomplete="off" spellcheck="false" enterkeyhint="search">
+              <button class="search-clear" id="searchClear" type="button" data-action="clear-search" aria-label="清空搜索" hidden>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+              </button>
+            </div>
+            <button class="fav-filter" id="favFilter" type="button" data-action="toggle-fav-filter" aria-pressed="false">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20s-7-4.4-7-9.3A3.9 3.9 0 0 1 12 8a3.9 3.9 0 0 1 7 2.7C19 15.6 12 20 12 20Z"/></svg>
+              <span>只看收藏</span>
+              <span class="fav-count" id="favCount">0</span>
+            </button>
+          </div>
+
+          <div class="category-row" id="categoryRow" role="group" aria-label="按分类筛选菜品"></div>
+
+          <div class="result-bar" id="resultBar" hidden></div>
+
+          <div class="dish-grid" id="dishGrid"></div>
+
+          <div class="empty-state" id="dishEmpty">
+            <div class="empty-icon"><span class="spinner" aria-hidden="true"></span></div>
+            <h3>正在翻开菜单…</h3>
+            <p>稍等一下，马上就好。</p>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <span class="footer-brand"><span aria-hidden="true">♡</span> 小两口食堂 · 好好吃饭，慢慢生活</span>
+      <a class="chef-link" href="/kitchen">大厨入口 <span aria-hidden="true">→</span></a>
+    </div>
+  </footer>
+
+  <div class="cart-bar" id="cartBar" hidden>
+    <div class="cart-bar-inner">
+      <div class="cart-bar-copy">
+        <span class="cart-bar-kicker" id="cartBarKicker">购物车</span>
+        <strong id="cartBarTitle">共 0 份</strong>
+        <span class="cart-bar-sub" id="cartBarSub"></span>
+      </div>
+      <button class="cart-bar-btn" id="cartBarBtn" type="button" data-action="open-sheet">去确认</button>
+    </div>
+  </div>
+
+  <div class="sheet-layer" id="sheetLayer" hidden>
+    <div class="layer-backdrop" data-action="close-sheet" aria-hidden="true"></div>
+    <section class="order-sheet" id="orderSheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" tabindex="-1"></section>
+  </div>
+
+  <div class="modal-layer" id="confirmLayer" hidden>
+    <div class="layer-backdrop" data-action="close-confirm" aria-hidden="true"></div>
+    <div class="confirm-card" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmText" tabindex="-1">
+      <div class="confirm-heart" aria-hidden="true">♡</div>
+      <h2 id="confirmTitle">再确认一下</h2>
+      <p id="confirmText"></p>
+      <div class="confirm-actions">
+        <button class="btn btn-quiet" type="button" id="confirmCancel">再想想</button>
+        <button class="btn btn-primary" type="button" id="confirmOk">确定</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="celebrate-layer" id="celebrateLayer" hidden></div>
+
+  <div class="toast-stack" id="toastStack" role="status" aria-live="polite" aria-atomic="false"></div>
+
+  <noscript>
+    <div class="noscript">这个小食堂需要开启 JavaScript 才能点餐。</div>
+  </noscript>
+
+  <script src="/order.js" defer></script>
+</body>
+</html>

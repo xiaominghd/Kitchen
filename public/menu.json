@@ -1,0 +1,210 @@
+{
+  "categories": [
+    { "id": "all", "name": "全部", "emoji": "✨" },
+    { "id": "rice", "name": "下饭菜", "emoji": "🍚" },
+    { "id": "stirfry", "name": "清爽小炒", "emoji": "🥬" },
+    { "id": "soup", "name": "汤羹", "emoji": "🥣" },
+    { "id": "staple", "name": "主食", "emoji": "🍜" },
+    { "id": "sweet", "name": "甜品", "emoji": "🍓" }
+  ],
+  "dishes": [
+    {
+      "id": "tomato-beef",
+      "name": "番茄牛腩煲",
+      "emoji": "🍅",
+      "category": "rice",
+      "description": "牛腩炖到软烂，番茄汤汁拌饭一绝。",
+      "tag": "大厨拿手",
+      "minutes": 40,
+      "difficulty": "进阶",
+      "colors": ["#FFE0D1", "#F3A27B"]
+    },
+    {
+      "id": "cola-wings",
+      "name": "可乐鸡翅",
+      "emoji": "🍗",
+      "category": "rice",
+      "description": "外皮焦香、甜咸挂汁，连骨头都想嗦干净。",
+      "tag": "大厨拿手",
+      "minutes": 25,
+      "difficulty": "简单",
+      "colors": ["#FFE8C7", "#EDB35A"]
+    },
+    {
+      "id": "mapo-tofu",
+      "name": "麻婆豆腐",
+      "emoji": "🥘",
+      "category": "rice",
+      "description": "嫩豆腐裹着麻辣肉末，滑进嘴里就化开。",
+      "tag": "微辣下饭",
+      "minutes": 15,
+      "difficulty": "简单",
+      "colors": ["#FFDCD4", "#E78876"]
+    },
+    {
+      "id": "fish-fragrant-pork",
+      "name": "鱼香肉丝",
+      "emoji": "🥕",
+      "category": "rice",
+      "description": "没有鱼的经典川菜，酸甜微辣超下饭。",
+      "tag": "下饭",
+      "minutes": 20,
+      "difficulty": "进阶",
+      "colors": ["#FFE2C2", "#E9A15C"]
+    },
+    {
+      "id": "pepper-pork",
+      "name": "青椒肉丝",
+      "emoji": "🫑",
+      "category": "stirfry",
+      "description": "青椒脆、肉丝嫩，十分钟就能上桌。",
+      "tag": "快手",
+      "minutes": 12,
+      "difficulty": "简单",
+      "colors": ["#E3F0D5", "#9DBB84"]
+    },
+    {
+      "id": "garlic-broccoli",
+      "name": "蒜蓉西兰花",
+      "emoji": "🥦",
+      "category": "stirfry",
+      "description": "蒜香浓郁，清爽解腻，给餐桌加点绿。",
+      "tag": "清爽",
+      "minutes": 8,
+      "difficulty": "简单",
+      "colors": ["#DFF2DF", "#88B88C"]
+    },
+    {
+      "id": "hand-torn-cabbage",
+      "name": "手撕包菜",
+      "emoji": "🥬",
+      "category": "stirfry",
+      "description": "锅气十足，酸辣脆爽，简单但很见功夫。",
+      "tag": "锅气",
+      "minutes": 10,
+      "difficulty": "简单",
+      "colors": ["#E6F1D2", "#A3C26D"]
+    },
+    {
+      "id": "shrimp-egg",
+      "name": "虾仁滑蛋",
+      "emoji": "🍤",
+      "category": "stirfry",
+      "description": "虾仁弹牙、鸡蛋嫩滑，温柔又鲜。",
+      "tag": "温柔鲜味",
+      "minutes": 12,
+      "difficulty": "简单",
+      "colors": ["#FFF0C8", "#F3C56A"]
+    },
+    {
+      "id": "tomato-egg-soup",
+      "name": "番茄蛋花汤",
+      "emoji": "🍅",
+      "category": "soup",
+      "description": "酸甜开胃，蛋花细细的，五分钟就好。",
+      "tag": "快手汤",
+      "minutes": 8,
+      "difficulty": "简单",
+      "colors": ["#FFE5D0", "#F2AC82"]
+    },
+    {
+      "id": "seaweed-egg-soup",
+      "name": "紫菜蛋花汤",
+      "emoji": "🥣",
+      "category": "soup",
+      "description": "鲜掉眉毛的懒人汤，配炒饭刚刚好。",
+      "tag": "懒人汤",
+      "minutes": 5,
+      "difficulty": "简单",
+      "colors": ["#E1EFDF", "#9ABF9A"]
+    },
+    {
+      "id": "winter-melon-rib-soup",
+      "name": "冬瓜排骨汤",
+      "emoji": "🍲",
+      "category": "soup",
+      "description": "清甜不腻，慢慢炖出家里才有的味道。",
+      "tag": "慢慢炖",
+      "minutes": 45,
+      "difficulty": "进阶",
+      "colors": ["#EDF3D8", "#B7CC8F"]
+    },
+    {
+      "id": "mushroom-tofu-soup",
+      "name": "菌菇豆腐汤",
+      "emoji": "🍄",
+      "category": "soup",
+      "description": "菌菇鲜甜、豆腐嫩滑，喝完全身暖乎乎。",
+      "tag": "暖胃",
+      "minutes": 15,
+      "difficulty": "简单",
+      "colors": ["#F1EADF", "#CBB59A"]
+    },
+    {
+      "id": "rice",
+      "name": "白米饭",
+      "emoji": "🍚",
+      "category": "staple",
+      "description": "香喷喷的白米饭，永远的最佳配角。",
+      "tag": "必备",
+      "minutes": 25,
+      "difficulty": "简单",
+      "colors": ["#FFF4DC", "#EDD5A4"]
+    },
+    {
+      "id": "egg-fried-rice",
+      "name": "蛋炒饭",
+      "emoji": "🍳",
+      "category": "staple",
+      "description": "粒粒分明、蛋香扑鼻，配什么都好吃。",
+      "tag": "快手",
+      "minutes": 10,
+      "difficulty": "简单",
+      "colors": ["#FFF0C4", "#F0C15C"]
+    },
+    {
+      "id": "scallion-noodles",
+      "name": "葱油拌面",
+      "emoji": "🍜",
+      "category": "staple",
+      "description": "葱香四溢，几分钟搞定一餐的满足感。",
+      "tag": "碳水快乐",
+      "minutes": 10,
+      "difficulty": "简单",
+      "colors": ["#EAF1D5", "#B4C97B"]
+    },
+    {
+      "id": "pork-cabbage-dumplings",
+      "name": "猪肉白菜饺子",
+      "emoji": "🥟",
+      "category": "staple",
+      "description": "皮薄馅大，热腾腾一盘，适合一起包。",
+      "tag": "周末限定",
+      "minutes": 35,
+      "difficulty": "进阶",
+      "colors": ["#F3ECE1", "#D4BE9D"]
+    },
+    {
+      "id": "brown-sugar-rice-cake",
+      "name": "红糖糍粑",
+      "emoji": "🍡",
+      "category": "sweet",
+      "description": "外酥里糯，红糖香甜甜，收尾刚刚好。",
+      "tag": "甜糯",
+      "minutes": 15,
+      "difficulty": "简单",
+      "colors": ["#F8E1D4", "#E3A88E"]
+    },
+    {
+      "id": "yogurt-fruit-cup",
+      "name": "酸奶水果杯",
+      "emoji": "🍓",
+      "category": "sweet",
+      "description": "酸奶加当季水果，清爽收尾，零难度。",
+      "tag": "零难度",
+      "minutes": 5,
+      "difficulty": "简单",
+      "colors": ["#FBE4E8", "#F2A9B7"]
+    }
+  ]
+}
