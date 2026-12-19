@@ -1,5 +1,6 @@
 node_modules/
 config/notify.json
+config/ai.json
 data/*.broken-*
 data/*.tmp
 .DS_Store
