@@ -96,6 +96,7 @@ docker compose exec -T api node dist/scripts/migrate-legacy.js
 - **前端类型检查**：`npm run typecheck` 通过。
 - **真实数据库浏览器 E2E**：旧单完成与清空、点餐下单 #1002、接单页 SSE 驱动状态、点餐页庆祝、新增菜品（图片/配料/188 千卡/2 个步骤）并 SSE 同步到点餐详情、`/test` 零 API 请求、390/1440 视口无横向溢出、页面控制台/网络错误为 0。
 - **生产验证**：真实 DeepSeek 生成（配料/热量/步骤）、图片上传/读取/删除、`/` `/kitchen` `/test` 与 API 公网 200、生产只读浏览器检查、数据库与图片 volume 备份。
+- **v4.1.0 上线验证（2026-12-19 22:56）**：生产 schema 升至 2，旧订单归入 `home`；后厨管理密码已设置并创建 1 个长期码；公网入口页选桌、长期码点餐、`/history` 显示 #1006、后厨密码登录、访问码页显示长期码、退出登录和 `/test` 均通过真实浏览器验证；手机 390px 无横向溢出，控制台错误 0。
 - **多智能体 QA（2026-12-19）**：4 个独立智能体覆盖浏览器、API/DB、前端无障碍与生产审计；修复 2 个 P1、应用层 P2 与多项 P3 后发布 v4.0.1。问题、修复、验证证据和遗留风险见 [QA 修复报告](<docs/v4-qa-report-20261219.md>)。
 - 后端测试命令和数据库环境变量见 [backend/README.md](<backend/README.md>)。
 
@@ -107,14 +108,16 @@ docker compose exec -T api node dist/scripts/migrate-legacy.js
 | 部署目录 | `/opt/xiaoliangkou-v4` |
 | Compose 项目 | `xiaoliangkou-v4` |
 | 公网入口 | `http://39.96.217.54:8787`（TCP 8787） |
-| 镜像 | `xiaoliangkou-api:v4.0.1`、`xiaoliangkou-web:v4.0.1`（旧 `v4.0.0` 保留用于回滚） |
+| 镜像 | `xiaoliangkou-api:v4.1.0`、`xiaoliangkou-web:v4.1.0`（旧 `v4.0.0` 保留用于回滚） |
+| 访问控制 | 后厨管理密码已设置；默认地方“小两口食堂”已有 1 个长期码（不写入仓库）；点餐需要访问码 |
 | 数据库 | PostgreSQL 16（volume `xiaoliangkou-v4_pgdata`） |
 | 图片 | volume `xiaoliangkou-v4_uploads` |
 | 配置 | `/opt/xiaoliangkou-v4/config/{notify,ai}.json`（容器内以 UID 1000 只读挂载） |
-| 迁移数据 | 分类 5、菜品 18、订单 1（#1006 已完成）、nextNumber=1007，已核对与旧系统一致 |
+| 迁移数据 | schema v2；分类 5、菜品 18、订单 1（#1006 已完成，归入 `home`）、nextNumber=1007，已核对与旧系统一致 |
 | 旧系统 | `/opt/xiaoliangkou-canteen` 与 systemd 服务仍在盘上，但 **已停止并禁用开机自启** |
 | 旧系统备份 | `/opt/legacy-backups/xiaoliangkou-v2-*.tar.gz` |
 | v4 基线备份 | `/opt/legacy-backups/xiaoliangkou-v4-db-20261219-152255.dump`、`xiaoliangkou-v4-uploads-20261219-152255.tar.gz` |
+| v4.1.0 上线前备份 | `/opt/legacy-backups/xiaoliangkou-v4-{db,uploads,config,source}-20261219-225243.*`（数据库/图片/配置/源码） |
 
 常用命令：
 
@@ -148,7 +151,7 @@ docker compose restart api
 
 ### 后厨管理密码与访问码
 
-- 后厨入口：`/kitchen`。没有管理密码时先设置；之后输入密码登录，点右上角“退出后厨”可退出。
+- 后厨入口：`/kitchen`。没有管理密码时先设置；之后输入密码登录，点右上角“退出后厨”可退出。线上管理密码和长期码不写入本仓库；如需变更，请按部署手册操作。
 - 管理端“访问码”标签：新增/改名/删除点餐的地方；在每个地方下新增长期码或临时码；调整临时码默认时长（1–720 小时）；复制或撤销访问码。
 - 点餐入口：`/`。先选地方，再输入 8 位访问码（大小写、连字符都可以）。长期码持有人点餐页右上角有“邀请朋友”，可以派本桌的临时码。
 - 点过的菜：`/history`。主屏只保留正在进行的订单。
