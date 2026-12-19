@@ -15,13 +15,15 @@
 
 > **域名状态**：`www.ghfspark.cn` 已解析到 `39.96.217.54`，但目前被阿里云以 **ICP 未备案** 原因拦截（HTTP 403）。完成 ICP 备案前，请使用上面的 IP 地址。备案通过后，还需更新 Caddy 的域名/HTTPS 配置和通知里的 `publicBaseUrl`，详见 [部署与运维手册](<docs/v4-deployment-runbook.md>)。
 
-> 当前系统没有访问口令，知道地址即可打开点餐页和 `/kitchen`，也可调用 AI 接口。因为运行在公网，建议下一步增加共享口令或登录保护。
+> **访问控制**：点餐需要访问码。后厨管理端（`/kitchen`）首次使用要设置管理密码；之后可以创建多个点餐的地方（例如“小两口食堂”“爸妈家”），每个地方可以发多个长期码和临时码。长期码一直有效，临时码默认 24 小时、可在管理端调整时长，到期自动失效，也可以随时撤销。长期码持有人可以在点餐页派发临时码。临时码只能点餐，不能管理订单。
 
 ## 功能
 
 - **两个独立页面**：`/` 点餐、`/kitchen` 接单与菜单管理；没有“切换角色”的开关。
-- **点餐页**：分类、搜索、收藏、购物车、备注、开饭时间、活动订单进度、取消待接单订单、加菜、历史订单、提醒、开饭庆祝、照旧来一份。
-- **接单页**：待处理小票、接单 → 开始做饭 → 开饭、主厨取消、历史/清空历史、实时 SSE、断线重连。
+- **入口页**：打开 `/` 时先选择在哪一桌（地方）吃，再输入长期码或临时码进入；管理端和点餐端分开。
+- **点餐页**：分类、搜索、收藏、购物车、备注、开饭时间、活动订单进度、取消待接单订单、加菜、提醒、开饭庆祝；**点过的菜**移到独立的 `/history` 子页，主屏不再堆历史订单。
+- **接单页**：待处理小票（带桌名）、接单 → 开始做饭 → 开饭、主厨取消、实时 SSE、断线重连；“厨房记录”在独立的“记录”标签页，清空历史也在那里。
+- **访问码管理**：在接单页“访问码”标签里管理点餐的地方、长期码、临时码和临时码默认时长（1–720 小时）。长期码持有人可在点餐页的“邀请朋友”里派临时码。
 - **菜单管理**：菜品分类完整增删改；分类有菜品或只剩最后一个时不能删除；搜索和筛选；新增/删除都实时同步点餐页。
 - **菜品详情**：图片（默认 Logo 兜底）、描述、配料、热量、制作步骤；点餐页桌面弹窗、手机底抽屉。
 - **图片**：接单页选择/替换/移除图片，客户端压缩后随菜品一起提交；服务端校验真实图片格式，保存到持久化 volume。
@@ -73,10 +75,12 @@ docker compose up -d --build
 docker compose exec -T api node dist/scripts/migrate-legacy.js
 
 # 按 .env 里的端口访问
-# http://localhost:8788/
-# http://localhost:8788/kitchen
+# http://localhost:8788/kitchen   然后先设置后厨管理密码并创建访问码
+# http://localhost:8788/           输入访问码后点餐
 # http://localhost:8788/test
 ```
+
+> 升级到访问码版本后，第一次打开 `/kitchen` 会要求设置后厨管理密码。也可以先在 `.env` 里设置 `ADMIN_PASSWORD`（至少 6 位）再启动，API 会把它作为初始管理密码写入数据库；数据库中已有管理密码时不会覆盖。忘记管理密码时，可在数据库里删除 `app_meta` 表中 `admin_auth` 这一行后重启，再重新设置。
 
 - `docker compose` 以仓库根目录的 `docker-compose.yml` 为准；`WEB_PORT` 控制浏览器访问端口。
 - `.env`、`config/notify.json`、`config/ai.json` 都不会进入 Git，也不会打进镜像。
@@ -88,10 +92,11 @@ docker compose exec -T api node dist/scripts/migrate-legacy.js
 
 在本轮交付中实际执行并通过：
 
-- **后端集成测试 10/10**（真实 PostgreSQL，随机 schema）：健康检查、旧数据迁移/幂等/订单号序列、菜单与分类、订单状态机与并发唯一、图片上传/替换/删除清理、PushPlus 各触发点、SSE、历史保留、AI mock 成功/失败/超时/限流。
+- **后端集成测试 12/12**（真实 PostgreSQL，随机 schema）：健康检查、旧数据迁移/幂等/订单号序列、菜单与分类、订单状态机与并发唯一、图片上传/替换/删除清理、PushPlus 各触发点、SSE、历史保留、AI mock 成功/失败/超时/限流；QA 回归项：NUL/孤立代理项、严格数字类型、失败请求不消耗订单号、AI 空热量、通知缺配置状态、18 并发菜单更新的最终 SSE 一致性；访问码权限项：长期码/临时码、默认时长、按餐桌隔离、角色限制、撤销立即失效与管理端登录。
 - **前端类型检查**：`npm run typecheck` 通过。
 - **真实数据库浏览器 E2E**：旧单完成与清空、点餐下单 #1002、接单页 SSE 驱动状态、点餐页庆祝、新增菜品（图片/配料/188 千卡/2 个步骤）并 SSE 同步到点餐详情、`/test` 零 API 请求、390/1440 视口无横向溢出、页面控制台/网络错误为 0。
 - **生产验证**：真实 DeepSeek 生成（配料/热量/步骤）、图片上传/读取/删除、`/` `/kitchen` `/test` 与 API 公网 200、生产只读浏览器检查、数据库与图片 volume 备份。
+- **多智能体 QA（2026-12-19）**：4 个独立智能体覆盖浏览器、API/DB、前端无障碍与生产审计；修复 2 个 P1、应用层 P2 与多项 P3 后发布 v4.0.1。问题、修复、验证证据和遗留风险见 [QA 修复报告](<docs/v4-qa-report-20261219.md>)。
 - 后端测试命令和数据库环境变量见 [backend/README.md](<backend/README.md>)。
 
 ## 生产部署（当前）
@@ -102,7 +107,7 @@ docker compose exec -T api node dist/scripts/migrate-legacy.js
 | 部署目录 | `/opt/xiaoliangkou-v4` |
 | Compose 项目 | `xiaoliangkou-v4` |
 | 公网入口 | `http://39.96.217.54:8787`（TCP 8787） |
-| 镜像 | `xiaoliangkou-api:v4.0.0`、`xiaoliangkou-web:v4.0.0` |
+| 镜像 | `xiaoliangkou-api:v4.0.1`、`xiaoliangkou-web:v4.0.1`（旧 `v4.0.0` 保留用于回滚） |
 | 数据库 | PostgreSQL 16（volume `xiaoliangkou-v4_pgdata`） |
 | 图片 | volume `xiaoliangkou-v4_uploads` |
 | 配置 | `/opt/xiaoliangkou-v4/config/{notify,ai}.json`（容器内以 UID 1000 只读挂载） |
@@ -141,6 +146,13 @@ docker compose restart api
 
 当前线上**厨房 token 已配置、点餐 token 未配置**（`/api/notify/status` 可查，不返回 token）。模板：[config/notify.example.json](<config/notify.example.json>)。
 
+### 后厨管理密码与访问码
+
+- 后厨入口：`/kitchen`。没有管理密码时先设置；之后输入密码登录，点右上角“退出后厨”可退出。
+- 管理端“访问码”标签：新增/改名/删除点餐的地方；在每个地方下新增长期码或临时码；调整临时码默认时长（1–720 小时）；复制或撤销访问码。
+- 点餐入口：`/`。先选地方，再输入 8 位访问码（大小写、连字符都可以）。长期码持有人点餐页右上角有“邀请朋友”，可以派本桌的临时码。
+- 点过的菜：`/history`。主屏只保留正在进行的订单。
+
 ### DeepSeek AI
 
 `config/ai.json`：
@@ -171,11 +183,16 @@ frontend/                      React/Vite/TypeScript 前端
   Dockerfile
   public/                      test.html、test.css、test.js、showcase 图片
   src/
+    App.tsx                    路由与入口守卫
+    auth/SessionContext.tsx    点餐/管理端会话
+    pages/EntryPage.tsx        选地方 + 输入访问码
+    pages/AdminAuthPage.tsx    后厨管理密码设置/登录
     pages/OrderPage.tsx        点餐页
+    pages/HistoryPage.tsx      点过的菜子页
     pages/order/               点餐页组件
     pages/KitchenPage.tsx      接单/菜单管理页
-    pages/kitchen/             接单页组件
-    styles/                    两套页面样式和共享基础样式
+    pages/kitchen/             接单页组件（含 AccessPanel / HistoryPanel）
+    styles/                    两套页面样式、入口和访问码样式
   README.md
 docker-compose.yml             v4 编排
 .env.example                   环境变量模板（不提交实际 .env）
@@ -185,6 +202,7 @@ config/
 docs/
   prd-v3-dish-details.md       菜品详情/AI PRD
   v4-fullstack-architecture.md 技术设计与实施结果
+  v4-access-codes-and-history.md 访问码/点餐的地方/历史子页设计与验证
   v4-deployment-runbook.md     ECS 部署、备份、回滚、ICP 说明
 data/                          旧 v2 JSON 数据快照（保留，新系统运行期不再使用）
 public/                        v2 页面文件（历史归档）
@@ -196,7 +214,8 @@ server.js / menu-store.js / notify.js   v2 旧代码（历史归档，不参与 
 ## 已知边界与后续
 
 - **域名 ICP**：`www.ghfspark.cn` 目前被阿里云返回 403（Non-compliance ICP Filing）；需要账号侧完成备案，代码无法绕过。
-- **没有访问控制**：点餐、接单、菜单管理、AI、上传都在公网地址上，建议后续加共享口令/登录、后台权限和更严格的限流。
+- **访问码不是账号体系**：访问码按点餐的地方（餐桌）隔离；长期码/临时码会出现在后厨管理端（长期码持有人可在点餐页看到本桌临时码）。访问码以明文存于数据库，适合家庭/小范围使用；如需更细的个人账号、审计或找回密码，需要另行设计。后厨管理密码只存 scrypt 哈希。
+- **后厨管理密码**：首次在 `/kitchen` 设置或通过 `ADMIN_PASSWORD` 初始化；没有邮件/短信找回，忘记后需删除 `app_meta.admin_auth` 再重设。
 - **PushPlus 点餐方 token 缺失**：厨房通知可用，点餐方（收到接单/开饭）通知目前不会发到这个角色；补 token 后即可启用。
 - **目前仅 HTTP**：未监听 80/443、未配置 HTTPS 证书；域名备案与安全组放行后再切换。
 - **AI 依赖外部服务**：DeepSeek 不可用时，手动填写、订单、菜单、图片和实时同步都不受影响。
@@ -205,6 +224,7 @@ server.js / menu-store.js / notify.js   v2 旧代码（历史归档，不参与 
 
 ## 相关文档
 
+- [访问码、点餐的地方与历史子页](<docs/v4-access-codes-and-history.md>)
 - [部署与运维手册](<docs/v4-deployment-runbook.md>)
 - [v4 架构设计与实施结果](<docs/v4-fullstack-architecture.md>)
 - [菜品详情与 AI PRD](<docs/prd-v3-dish-details.md>)

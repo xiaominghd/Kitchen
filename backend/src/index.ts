@@ -7,6 +7,7 @@ import { migrateDatabase } from './db/sql';
 import { ensureUploadDirs } from './services/images';
 import { Notifier } from './services/notify';
 import { AiService } from './services/ai';
+import { AccessService } from './services/access';
 import { createApp } from './app';
 
 const logger: Logger = consoleLogger;
@@ -50,11 +51,21 @@ async function main(): Promise<void> {
 
   const notify = new Notifier({ configPath: config.notifyConfigFile, logger });
   const ai = new AiService({ configPath: config.aiConfigFile, logger });
+  const access = new AccessService({ pool });
+  if (process.env.ADMIN_PASSWORD) {
+    try {
+      const seeded = await access.seedAdminPassword(process.env.ADMIN_PASSWORD);
+      logger.info(seeded ? '[权限] 已根据 ADMIN_PASSWORD 初始化管理密码。' : '[权限] 管理密码已存在，忽略 ADMIN_PASSWORD。');
+    } catch {
+      logger.error('[权限] ADMIN_PASSWORD 不合法，未初始化管理密码，请到后厨页面设置。');
+    }
+  }
   const { app, close } = createApp({
     pool,
     uploadDir: config.uploadDir,
     notify,
     ai,
+    access,
     logger,
     trustProxy: config.trustProxy
   });

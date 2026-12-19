@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { Pool, PoolClient } from 'pg';
 import { httpError } from '../errors';
+import { assertWellFormedText, isWellFormedIdentifier } from '../validation';
 import type { Logger } from '../logger';
 import type { Dish, DishIngredient, MenuCategory, MenuSnapshot } from '../types';
 import { withTransaction } from '../db/transaction';
@@ -91,6 +92,7 @@ function readText(
     throw httpError(400, `${options.label}格式不正确。`, options.code);
   }
   const text = value.trim();
+  assertWellFormedText(text, options.label, options.code);
   if (options.required && !text) {
     throw httpError(400, `${options.label}不能为空。`, options.code);
   }
@@ -192,6 +194,7 @@ function readSteps(value: unknown): string[] {
       throw httpError(400, '制作方法格式不正确。', 'BAD_STEPS');
     }
     const text = step.trim();
+    assertWellFormedText(text, '制作方法', 'BAD_STEPS');
     if (!text) {
       throw httpError(400, '每一步制作方法不能为空。', 'BAD_STEPS');
     }
@@ -500,7 +503,11 @@ export class MenuService {
   }
 
   async updateCategory(id: string, input: unknown): Promise<MenuSnapshot> {
+    if (!isWellFormedIdentifier(id)) {
+      throw httpError(404, '没有找到这个分类。', 'CATEGORY_NOT_FOUND');
+    }
     return withTransaction(this.pool, async (client) => {
+      await client.query("SELECT pg_advisory_xact_lock(hashtext('xiaoliangkou_menu_write')::bigint)");
       const existingResult = await client.query<CategoryRow>(
         'SELECT id, name, emoji FROM categories WHERE id = $1 FOR UPDATE',
         [id]
@@ -519,6 +526,9 @@ export class MenuService {
   }
 
   async deleteCategory(id: string): Promise<MenuSnapshot> {
+    if (!isWellFormedIdentifier(id)) {
+      throw httpError(404, '没有找到这个分类。', 'CATEGORY_NOT_FOUND');
+    }
     return withTransaction(this.pool, async (client) => {
       // 与分类/菜品新增使用同一把事务锁，保证并发删除时“最后一个分类不可删”不会被绕过。
       await client.query("SELECT pg_advisory_xact_lock(hashtext('xiaoliangkou_menu_write')::bigint)");
@@ -600,10 +610,14 @@ export class MenuService {
   }
 
   async updateDish(id: string, input: unknown): Promise<MenuSnapshot> {
+    if (!isWellFormedIdentifier(id)) {
+      throw httpError(404, '没有找到这道菜。', 'DISH_NOT_FOUND');
+    }
     let newImageUrl: string | null = null;
     let oldImageToCleanup: string | null = null;
     try {
       const snapshot = await withTransaction(this.pool, async (client) => {
+        await client.query("SELECT pg_advisory_xact_lock(hashtext('xiaoliangkou_menu_write')::bigint)");
         const existing = await loadDishForUpdate(client, id);
         if (!existing) {
           throw httpError(404, '没有找到这道菜。', 'DISH_NOT_FOUND');
@@ -672,8 +686,12 @@ export class MenuService {
   }
 
   async deleteDish(id: string): Promise<MenuSnapshot> {
+    if (!isWellFormedIdentifier(id)) {
+      throw httpError(404, '没有找到这道菜。', 'DISH_NOT_FOUND');
+    }
     let imageToCleanup: string | null = null;
     const snapshot = await withTransaction(this.pool, async (client) => {
+      await client.query("SELECT pg_advisory_xact_lock(hashtext('xiaoliangkou_menu_write')::bigint)");
       const existing = await client.query<{ image: string | null }>(
         'SELECT image FROM dishes WHERE id = $1 FOR UPDATE',
         [id]

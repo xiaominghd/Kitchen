@@ -184,8 +184,9 @@ docs/
 ### 4.1 菜单
 
 - `GET /api/menu`
-  - 返回 `{ ok: true, categories, dishes }`。
+  - 返回 `{ ok: true, categories, dishes, serverTime }`。
   - dishes 增加 `image`、`ingredients`、`calories`、`steps`。
+  - 所有菜单写操作同样返回完整菜单和 `serverTime`；前端按 `serverTime` 丢弃乱序到达的旧菜单。
 - `POST /api/menu/dishes`、`PATCH /api/menu/dishes/:id`、`DELETE /api/menu/dishes/:id`
   - 保留旧字段和校验。
   - 新增字段： `ingredients`、`calories`、`steps`。
@@ -200,10 +201,11 @@ docs/
 
 - `GET /api/state` → `{ ok, orders, serverTime }`。
 - `GET /api/health` → `{ ok, serverTime, db }`（可加 DB 检查）。
-- `POST /api/orders` → 创建订单；检查活动订单唯一性。
-- `POST /api/orders/:id/items` → 加菜；合并同菜数量，单菜最多 9 份、整单最多 20 道菜。
-- `PATCH /api/orders/:id` → accept / start / finish / cancel，沿用旧状态机和错误码。
-- `DELETE /api/orders/history` → 清空历史，保留活动订单。
+- `POST /api/orders` → 创建订单；检查活动订单唯一性；响应含 `{order, orders, serverTime}`。
+- `POST /api/orders/:id/items` → 加菜；合并同菜数量，单菜最多 9 份、整单最多 20 道菜；响应含 `serverTime`。
+- `PATCH /api/orders/:id` → accept / start / finish / cancel，沿用旧状态机和错误码；响应含 `serverTime`。
+- `DELETE /api/orders/history` → 清空历史，保留活动订单；响应含 `serverTime`。
+- 订单读/写响应和 SSE `orders` 事件都以 `serverTime` 标识数据版本；前端只应用不比当前状态更旧的数据。
 - 订单变更后发 SSE `orders` 事件；菜单变更发 SSE `menu` 事件；连接初始立即发 orders 和 menu。
 - PushPlus 通知触发起点和内容沿用旧系统，通知不因数据库/SSE 改动缺失。
 
@@ -227,6 +229,17 @@ docs/
   - `provider`、`enabled`、`baseUrl`、`model`、`apiKey`、`timeoutMs`。
 - 云上旧系统配置已存在，切流时复制到新部署目录并保持 `600` 权限；绝不写入镜像或 Git。
 - 新 `.env` 保存数据库密码、端口等，不进入 Git。
+
+### 4.5 一致性与输入安全
+
+- 所有菜单/订单读接口、写接口和 SSE 数据都带 `serverTime`。前端对全量与写响应做“旧的数据不覆盖新的数据”处理，解决慢 GET/慢响应与 SSE 乱序。
+- 前端 API 层会校验 2xx 响应的 `ok`、菜单数组、订单/订单数组和 `serverTime`；缺字段按 `BAD_RESPONSE` 处理，不清购物车、不提示成功。
+- 订单提交失败后，前端会用“请求前的订单快照 + 当前服务端状态”对账；新单即使已在响应丢失期间完成/取消，也能从历史订单认领并自动收尾，不会误判失败后重复新建。无法确认时阻止继续提交。
+- 未确认的提交会持久化到浏览器 localStorage（15 分钟内有效，异常未来时间或过期记录会被清除）；刷新/后退后再次提交仍会先对账而不是直接加菜。刷新后备注/开饭时间草稿会重置，所以“是否同一提交”按购物车菜品份数判断；对账快照仍保存来源订单 id、份数、备注和开饭时间，用于和服务端订单内容比对，过期 pending 也不会吞掉之后的新下单。
+- 文本输入拒绝 NUL 和未配对 UTF-16 代理项；失败请求在检查阶段直接 400，不会消耗订单号。
+- 数量、开饭时间、AI 分钟数只接受数值或数字字符串；布尔、数组等返回 400。AI 返回空白热量按 `AI_BAD_RESPONSE`（502）处理，不落成 0。
+- 菜单写操作在进程内串行，并复用数据库事务 advisory lock；每次广播的快照都在前一次写完成后读取，保证 SSE 最终事件不落后于数据库。
+- PushPlus 配置文件缺失或 JSON 无效时按未启用处理；`/api/notify/status` 的 `enabled` 为 false。
 
 ## 5. 前端重构
 
@@ -272,7 +285,7 @@ docs/
 - `backend/Dockerfile`：多阶段构建（Node 20 Alpine 编译 TypeScript → 运行时镜像），运行 `node dist/index.js`。
 - `frontend/Dockerfile`：多阶段构建（Node 20 Alpine 执行 Vite build → Caddy 2 Alpine 只拷贝静态产物与 Caddyfile）。
 - 使用 `.dockerignore` 排除 node_modules、dist、Git、环境变量和 secrets。
-- 镜像 tag 实际为 `xiaoliangkou-api:v4.0.0`、`xiaoliangkou-web:v4.0.0`（本地开发可用 `v4-local`）；部署到 ECS 时保留构建日志和镜像 ID。
+- 镜像 tag 实际为 `xiaoliangkou-api:v4.0.1`、`xiaoliangkou-web:v4.0.1`（本地开发可用 `v4-local`）；部署到 ECS 时保留构建日志和镜像 ID。旧 `v4.0.0` 镜像用于回滚。
 
 ### 6.2 Docker Compose
 
@@ -327,8 +340,9 @@ docs/
 ## 10. 实际实施结果（2026-12-19）
 
 - 前后端代码、PostgreSQL schema、API、图片、AI、PushPlus、旧数据迁移与 `/test` 均已完成。
-- 后端集成测试 10/10 通过，前端 `typecheck`/生产构建通过；真实 PostgreSQL 浏览器 E2E 与生产只读验收通过。
-- ECS 上构建镜像：`xiaoliangkou-api:v4.0.0`（149MB）、`xiaoliangkou-web:v4.0.0`（67MB）。
+- 后端集成测试 11/11 通过（含 QA 回归项），前端 `typecheck`/生产构建通过；真实 PostgreSQL 浏览器 E2E 与生产只读验收通过。
+- 2026-12-19 多智能体 QA 修复后发布 v4.0.1：修复弱网重复下单/加菜、详情键盘焦点、菜单并发 SSE、旧响应覆盖新状态、NUL/代理项、AI 空热量、畸形 2xx 等问题；详情见 [QA 修复报告](<v4-qa-report-20261219.md>)。
+- ECS 上构建镜像：初始发布为 `xiaoliangkou-api:v4.0.0`（149MB）、`xiaoliangkou-web:v4.0.0`（67MB）；QA 修复后升级为 `v4.0.1`。
 - 生产部署在 `/opt/xiaoliangkou-v4`，Compose project `xiaoliangkou-v4`，入口 8787；volume 为 `xiaoliangkou-v4_pgdata` 与 `xiaoliangkou-v4_uploads`。
 - 从旧系统迁移：分类 5、菜品 18、订单 1（#1006 done）、订单项 3、nextNumber=1007；旧订单号和状态保留。
 - `GET /api/ai/status`：已启用，DeepSeek `deepseek-flash`；真实生成已验证（例如番茄牛腩煲返回 10 项配料、680 千卡、7 个步骤）。

@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { Pool } from 'pg';
 import { migrateDatabase } from '../db/sql';
+import { isWellFormedIdentifier, sanitizeText } from '../validation';
 import type { Logger } from '../logger';
 import type {
   CancelledBy,
@@ -91,14 +92,15 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 
 function text(value: unknown, max: number, fallback = ''): string {
   if (typeof value !== 'string') return fallback;
-  const trimmed = value.trim();
+  const trimmed = sanitizeText(value).trim();
   if (!trimmed) return fallback;
   return trimmed.length > max ? trimmed.slice(0, max) : trimmed;
 }
 
 function rawString(value: unknown, max: number): string {
   if (typeof value !== 'string') return '';
-  return value.length > max ? value.slice(0, max) : value;
+  const clean = sanitizeText(value);
+  return clean.length > max ? clean.slice(0, max) : clean;
 }
 
 function normalizeColors(value: unknown): string[] {
@@ -143,7 +145,7 @@ function normalizeSteps(value: unknown): string[] {
   const result: string[] = [];
   for (const raw of value.slice(0, 20)) {
     if (typeof raw !== 'string') continue;
-    const step = raw.trim();
+    const step = sanitizeText(raw).trim();
     if (!step) continue;
     result.push(step.length > 500 ? step.slice(0, 500) : step);
   }
@@ -162,7 +164,7 @@ function normalizeMenu(
   for (const entry of rawCategories) {
     if (!isPlainObject(entry) || typeof entry.id !== 'string') continue;
     const id = entry.id.trim();
-    if (!id || id === 'all' || categoryIds.has(id)) continue;
+    if (!isWellFormedIdentifier(id) || id === 'all' || categoryIds.has(id)) continue;
     const name = text(entry.name, 16);
     if (!name) continue;
     const emoji = text(entry.emoji, 16, DEFAULT_CATEGORY_EMOJI);
@@ -186,7 +188,7 @@ function normalizeMenu(
   for (const entry of rawDishes) {
     if (!isPlainObject(entry) || typeof entry.id !== 'string') continue;
     const id = entry.id.trim();
-    if (!id || dishIds.has(id)) continue;
+    if (!isWellFormedIdentifier(id) || dishIds.has(id)) continue;
     const name = text(entry.name, 30);
     if (!name) continue;
 
@@ -263,7 +265,7 @@ function normalizeOrders(raw: Record<string, unknown>, logger: Logger): Normaliz
     const id = typeof entry.id === 'string' ? entry.id.trim() : '';
     const number = entry.number;
     const status = entry.status;
-    if (!id || !Number.isInteger(number) || typeof status !== 'string' || !KNOWN_STATUSES.has(status as OrderStatus)) {
+    if (!isWellFormedIdentifier(id) || !Number.isInteger(number) || typeof status !== 'string' || !KNOWN_STATUSES.has(status as OrderStatus)) {
       skippedOrders += 1;
       logger.warn(`[迁移] 跳过格式不正确或未知状态的旧订单（id=${id || 'unknown'}）。`);
       continue;
@@ -278,12 +280,14 @@ function normalizeOrders(raw: Record<string, unknown>, logger: Logger): Normaliz
     const items: OrderItem[] = [];
     for (const item of rawItems) {
       if (!isPlainObject(item) || typeof item.id !== 'string' || typeof item.name !== 'string') continue;
-      const name = item.name.trim();
+      if (!isWellFormedIdentifier(item.id)) continue;
+      const name = sanitizeText(item.name).trim();
       if (!name) continue;
+      const emoji = typeof item.emoji === 'string' ? sanitizeText(item.emoji).trim() : '';
       items.push({
         id: item.id,
         name,
-        emoji: typeof item.emoji === 'string' && item.emoji ? item.emoji : DEFAULT_EMOJI,
+        emoji: emoji || DEFAULT_EMOJI,
         minutes: normalizeItemMinutes(item.minutes),
         qty: normalizeQty(item.qty)
       });
@@ -443,6 +447,10 @@ export async function migrateLegacyData(options: {
          ON CONFLICT DO NOTHING`,
         [category.id, category.name, category.emoji, category.position]
       );
+      if ((inserted.rowCount ?? 0) === 0) {
+        logger.warn(`[迁移] 分类 ${category.id} 与现有数据冲突，已跳过。`);
+        continue;
+      }
       counts.categories += inserted.rowCount ?? 0;
     }
 
@@ -470,16 +478,26 @@ export async function migrateLegacyData(options: {
           dish.position
         ]
       );
+      if ((inserted.rowCount ?? 0) === 0) {
+        logger.warn(`[迁移] 菜品 ${dish.id} 与现有数据冲突，已跳过。`);
+        continue;
+      }
       counts.dishes += inserted.rowCount ?? 0;
     }
 
     let skippedOrders = normalizedOrders.skippedOrders;
+    // 旧系统没有“点餐的地方”概念，迁移到默认地方。
+    await client.query(
+      `INSERT INTO dining_tables(id, name, emoji, position)
+       VALUES ('home', '小两口食堂', '🍚', 0)
+       ON CONFLICT (id) DO NOTHING`
+    );
     for (const order of normalizedOrders.orders) {
       const inserted = await client.query(
         `INSERT INTO orders
-          (id, number, note, serve_after_minutes, status, created_at, updated_at,
+          (id, number, table_id, note, serve_after_minutes, status, created_at, updated_at,
            accepted_at, cooking_at, done_at, cancelled_at, cancelled_by, cancel_reason, last_added_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+         VALUES ($1, $2, 'home', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
          ON CONFLICT DO NOTHING`,
         [
           order.id,

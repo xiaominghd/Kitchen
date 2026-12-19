@@ -116,6 +116,9 @@ export interface OrderItem {
 export interface Order {
   id: string;
   number: number;
+  /** 这一单属于哪个点餐的地方。 */
+  tableId: string;
+  tableName?: string;
   items: OrderItem[];
   note: string;
   serveAfterMinutes: ServeAfterMinutes;
@@ -194,7 +197,9 @@ export interface ApiErrorPayload {
   code?: string;
 }
 
-export interface MenuResponse extends ApiSuccess, MenuSnapshot {}
+export interface MenuResponse extends ApiSuccess, MenuSnapshot {
+  serverTime: string;
+}
 
 export interface StateResponse extends ApiSuccess {
   orders: Order[];
@@ -212,11 +217,13 @@ export interface HealthResponse extends ApiSuccess {
 export interface OrderResponse extends ApiSuccess {
   order: Order;
   orders: Order[];
+  serverTime: string;
 }
 
 /** DELETE /api/orders/history 的成功响应。 */
 export interface OrdersResponse extends ApiSuccess {
   orders: Order[];
+  serverTime: string;
 }
 
 export interface AiStatusResponse extends ApiSuccess {
@@ -227,6 +234,92 @@ export interface AiStatusResponse extends ApiSuccess {
 }
 
 export interface AiDishDetailsResponse extends ApiSuccess, AiDishDetails {}
+
+/* -------------------------------------------------------------------------- */
+/* 入口、访问码与权限                                                           */
+/* -------------------------------------------------------------------------- */
+
+export interface AccessTable {
+  id: string;
+  name: string;
+  emoji: string;
+  position?: number;
+}
+
+export type AccessCodeKind = 'long' | 'temp';
+export type OrderRole = 'member' | 'guest';
+
+export interface AccessCodeInfo {
+  id: string;
+  tableId: string;
+  tableName: string;
+  /** 8 位访问码（服务端不带连字符，展示时格式化）。 */
+  code: string;
+  label: string;
+  kind: AccessCodeKind;
+  /** 长期码为 null；临时码为过期时间。 */
+  expiresAt: string | null;
+  createdAt: string;
+  createdBy: 'admin' | 'member';
+  expired: boolean;
+}
+
+export interface AccessSettings {
+  tempCodeDefaultHours: number;
+}
+
+export interface OrderIdentity {
+  tableId: string;
+  tableName: string;
+  tableEmoji: string;
+  role: OrderRole;
+  codeId: string;
+  codeKind: AccessCodeKind;
+  codeLabel: string;
+  expiresAt: string;
+  codeExpiresAt: string | null;
+}
+
+export interface AdminAuthState {
+  configured: boolean;
+  authenticated: boolean;
+}
+
+export interface SessionResponse extends ApiSuccess {
+  admin: AdminAuthState;
+  order: OrderIdentity | null;
+}
+
+/** 入口页可公开看到的地方列表。 */
+export interface EntryTablesResponse extends ApiSuccess {
+  tables: AccessTable[];
+}
+
+export interface RedeemResponse extends ApiSuccess {
+  order: OrderIdentity;
+}
+
+export interface AdminAuthResponse extends ApiSuccess {
+  admin: AdminAuthState;
+}
+
+export interface AccessOverviewResponse extends ApiSuccess {
+  tables: Array<AccessTable & { codes: AccessCodeInfo[] }>;
+  settings: AccessSettings;
+}
+
+export interface AccessCodeResponse extends ApiSuccess {
+  code: AccessCodeInfo;
+}
+
+export interface AccessSettingsResponse extends ApiSuccess {
+  settings: AccessSettings;
+}
+
+export interface MyCodesResponse extends ApiSuccess {
+  codes: AccessCodeInfo[];
+  settings: AccessSettings;
+}
 
 /* -------------------------------------------------------------------------- */
 /* SSE                                                                         */

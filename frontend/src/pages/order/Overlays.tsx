@@ -319,7 +319,6 @@ export function Celebration({
         <div className="celebrate-mark" aria-hidden="true">
           🍽️
         </div>
-        <p className="eyebrow">DINNER IS READY</p>
         <h2 id="celebrateTitle">开饭啦！</h2>
         <p>{timeWord()}的饭桌准备好了，趁热吃。</p>
         <div className="celebrate-dishes">

@@ -9,17 +9,26 @@
  */
 
 import type {
+  AccessCodeKind,
+  AccessCodeResponse,
+  AccessOverviewResponse,
+  AccessSettingsResponse,
   AddOrderItemsInput,
+  AdminAuthResponse,
   AiDishDetailsResponse,
   AiDishInput,
   AiStatusResponse,
   CreateCategoryInput,
   CreateDishInput,
   CreateOrderInput,
+  EntryTablesResponse,
   HealthResponse,
   MenuResponse,
+  MyCodesResponse,
   OrderResponse,
   OrdersResponse,
+  RedeemResponse,
+  SessionResponse,
   StateResponse,
   UpdateCategoryInput,
   UpdateDishInput,
@@ -29,6 +38,7 @@ import type {
 export const API_BASE = '/api';
 
 export const DEFAULT_API_EVENTS_URL = `${API_BASE}/events`;
+export const ADMIN_API_EVENTS_URL = `${API_BASE}/admin/events`;
 
 export interface ApiErrorOptions {
   status?: number;
@@ -82,6 +92,81 @@ function messageForStatus(status: number): string {
   return '请求没有成功，请再试一次吧。';
 }
 
+function invalidResponse(payload: unknown): never {
+  throw new ApiError('服务返回的数据不完整，请刷新后再试。', {
+    status: 200,
+    code: 'BAD_RESPONSE',
+    payload
+  });
+}
+
+function isOrderLike(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    typeof value.number === 'number' &&
+    typeof value.status === 'string' &&
+    Array.isArray(value.items)
+  );
+}
+
+function hasServerTime(value: Record<string, unknown>): boolean {
+  return typeof value.serverTime === 'string' && value.serverTime.length > 0;
+}
+
+function expectMenuResponse(payload: unknown): MenuResponse {
+  if (
+    !isRecord(payload) ||
+    payload.ok !== true ||
+    !Array.isArray(payload.categories) ||
+    !Array.isArray(payload.dishes) ||
+    !hasServerTime(payload)
+  ) {
+    invalidResponse(payload);
+  }
+  return payload as unknown as MenuResponse;
+}
+
+function expectStateResponse(payload: unknown): StateResponse {
+  if (
+    !isRecord(payload) ||
+    payload.ok !== true ||
+    !Array.isArray(payload.orders) ||
+    !payload.orders.every(isOrderLike) ||
+    !hasServerTime(payload)
+  ) {
+    invalidResponse(payload);
+  }
+  return payload as unknown as StateResponse;
+}
+
+function expectOrderResponse(payload: unknown): OrderResponse {
+  if (
+    !isRecord(payload) ||
+    payload.ok !== true ||
+    !isOrderLike(payload.order) ||
+    !Array.isArray(payload.orders) ||
+    !payload.orders.every(isOrderLike) ||
+    !hasServerTime(payload)
+  ) {
+    invalidResponse(payload);
+  }
+  return payload as unknown as OrderResponse;
+}
+
+function expectOrdersResponse(payload: unknown): OrdersResponse {
+  if (
+    !isRecord(payload) ||
+    payload.ok !== true ||
+    !Array.isArray(payload.orders) ||
+    !payload.orders.every(isOrderLike) ||
+    !hasServerTime(payload)
+  ) {
+    invalidResponse(payload);
+  }
+  return payload as unknown as OrdersResponse;
+}
+
 /**
  * 标准化 fetch 封装。
  *
@@ -109,6 +194,7 @@ export async function apiRequest<T>(
   try {
     response = await fetch(path, {
       cache: 'no-store',
+      credentials: 'same-origin',
       ...init,
       headers: requestHeaders,
       ...(hasBody ? { body: JSON.stringify(body) } : {})
@@ -150,6 +236,15 @@ export async function apiRequest<T>(
         : messageForStatus(response.status);
     const code =
       typeof errorPayload?.code === 'string' ? errorPayload.code : undefined;
+    if (
+      response.status === 401 &&
+      code !== 'INVALID_ACCESS_CODE' &&
+      code !== 'INVALID_ADMIN_PASSWORD' &&
+      typeof window !== 'undefined'
+    ) {
+      // 会话过期：让入口层重新检查身份，自动回到输入访问码 / 登录管理端。
+      window.dispatchEvent(new Event('xlc:unauthorized'));
+    }
     throw new ApiError(message, {
       status: response.status,
       code,
@@ -178,19 +273,63 @@ export const api = {
     return apiRequest<HealthResponse>('/api/health');
   },
 
+  /* ---------------------------- 入口与权限 ---------------------------- */
+
+  getSession(): Promise<SessionResponse> {
+    return apiRequest<SessionResponse>('/api/auth/session');
+  },
+
+  getEntryTables(): Promise<EntryTablesResponse> {
+    return apiRequest<EntryTablesResponse>('/api/entry/tables');
+  },
+
+  redeemCode(tableId: string, code: string): Promise<RedeemResponse> {
+    return apiRequest<RedeemResponse>('/api/auth/redeem', {
+      method: 'POST',
+      body: { tableId, code }
+    });
+  },
+
+  adminSetup(password: string): Promise<AdminAuthResponse> {
+    return apiRequest<AdminAuthResponse>('/api/auth/admin/setup', {
+      method: 'POST',
+      body: { password }
+    });
+  },
+
+  adminLogin(password: string): Promise<AdminAuthResponse> {
+    return apiRequest<AdminAuthResponse>('/api/auth/admin/login', {
+      method: 'POST',
+      body: { password }
+    });
+  },
+
+  logout(scope: 'order' | 'admin' | 'all'): Promise<{ ok: true }> {
+    return apiRequest<{ ok: true }>('/api/auth/logout', {
+      method: 'POST',
+      body: { scope }
+    });
+  },
+
+  /** 后厨管理端：不受点餐会话的餐桌范围限制。 */
+  getAdminState(): Promise<StateResponse> {
+    return apiRequest<StateResponse>('/api/admin/state').then(expectStateResponse);
+  },
+
+  /** 点餐端（点过的菜、菜单同步）。 */
   getMenu(): Promise<MenuResponse> {
-    return apiRequest<MenuResponse>('/api/menu');
+    return apiRequest<MenuResponse>('/api/menu').then(expectMenuResponse);
   },
 
   getState(): Promise<StateResponse> {
-    return apiRequest<StateResponse>('/api/state');
+    return apiRequest<StateResponse>('/api/state').then(expectStateResponse);
   },
 
   createOrder(input: CreateOrderInput): Promise<OrderResponse> {
     return apiRequest<OrderResponse>('/api/orders', {
       method: 'POST',
       body: input
-    });
+    }).then(expectOrderResponse);
   },
 
   addOrderItems(orderId: string, input: AddOrderItemsInput): Promise<OrderResponse> {
@@ -200,25 +339,38 @@ export const api = {
         method: 'POST',
         body: input
       }
-    );
+    ).then(expectOrderResponse);
   },
 
   updateOrder(orderId: string, input: UpdateOrderInput): Promise<OrderResponse> {
     return apiRequest<OrderResponse>(`/api/orders/${encodeURIComponent(orderId)}`, {
       method: 'PATCH',
       body: input
-    });
+    }).then(expectOrderResponse);
+  },
+
+  /** 后厨管理端推进订单状态（接单 / 开始做饭 / 开饭 / 取消）。 */
+  updateAdminOrder(orderId: string, input: UpdateOrderInput): Promise<OrderResponse> {
+    return apiRequest<OrderResponse>(
+      `/api/admin/orders/${encodeURIComponent(orderId)}`,
+      {
+        method: 'PATCH',
+        body: input
+      }
+    ).then(expectOrderResponse);
   },
 
   clearOrderHistory(): Promise<OrdersResponse> {
-    return apiRequest<OrdersResponse>('/api/orders/history', { method: 'DELETE' });
+    return apiRequest<OrdersResponse>('/api/orders/history', { method: 'DELETE' }).then(
+      expectOrdersResponse
+    );
   },
 
   createDish(input: CreateDishInput): Promise<MenuResponse> {
     return apiRequest<MenuResponse>('/api/menu/dishes', {
       method: 'POST',
       body: input
-    });
+    }).then(expectMenuResponse);
   },
 
   updateDish(dishId: string, input: UpdateDishInput): Promise<MenuResponse> {
@@ -228,21 +380,21 @@ export const api = {
         method: 'PATCH',
         body: input
       }
-    );
+    ).then(expectMenuResponse);
   },
 
   deleteDish(dishId: string): Promise<MenuResponse> {
     return apiRequest<MenuResponse>(
       `/api/menu/dishes/${encodeURIComponent(dishId)}`,
       { method: 'DELETE' }
-    );
+    ).then(expectMenuResponse);
   },
 
   createCategory(input: CreateCategoryInput): Promise<MenuResponse> {
     return apiRequest<MenuResponse>('/api/menu/categories', {
       method: 'POST',
       body: input
-    });
+    }).then(expectMenuResponse);
   },
 
   updateCategory(
@@ -255,14 +407,14 @@ export const api = {
         method: 'PATCH',
         body: input
       }
-    );
+    ).then(expectMenuResponse);
   },
 
   deleteCategory(categoryId: string): Promise<MenuResponse> {
     return apiRequest<MenuResponse>(
       `/api/menu/categories/${encodeURIComponent(categoryId)}`,
       { method: 'DELETE' }
-    );
+    ).then(expectMenuResponse);
   },
 
   getAiStatus(): Promise<AiStatusResponse> {
@@ -278,5 +430,88 @@ export const api = {
       body: input,
       signal: options.signal
     });
+  },
+
+  /* ---------------------------- 管理端访问码 --------------------------- */
+
+  getAccessOverview(): Promise<AccessOverviewResponse> {
+    return apiRequest<AccessOverviewResponse>('/api/access/overview');
+  },
+
+  createAccessTable(input: {
+    name: string;
+    emoji?: string;
+  }): Promise<{ ok: true; table: { id: string; name: string; emoji: string } }> {
+    return apiRequest('/api/access/tables', { method: 'POST', body: input });
+  },
+
+  updateAccessTable(
+    tableId: string,
+    input: { name?: string; emoji?: string }
+  ): Promise<{ ok: true; table: { id: string; name: string; emoji: string } }> {
+    return apiRequest(`/api/access/tables/${encodeURIComponent(tableId)}`, {
+      method: 'PATCH',
+      body: input
+    });
+  },
+
+  deleteAccessTable(tableId: string): Promise<{ ok: true }> {
+    return apiRequest(`/api/access/tables/${encodeURIComponent(tableId)}`, {
+      method: 'DELETE'
+    });
+  },
+
+  updateAccessSettings(hours: number): Promise<AccessSettingsResponse> {
+    return apiRequest<AccessSettingsResponse>('/api/access/settings', {
+      method: 'PATCH',
+      body: { tempCodeDefaultHours: hours }
+    });
+  },
+
+  createAccessCode(input: {
+    tableId: string;
+    kind: AccessCodeKind;
+    label?: string;
+    durationHours?: number;
+  }): Promise<AccessCodeResponse> {
+    return apiRequest<AccessCodeResponse>('/api/access/codes', {
+      method: 'POST',
+      body: input
+    });
+  },
+
+  deleteAccessCode(codeId: string): Promise<{ ok: true }> {
+    return apiRequest(`/api/access/codes/${encodeURIComponent(codeId)}`, {
+      method: 'DELETE'
+    });
+  },
+
+  /* ---------------------------- 点餐端邀请 ----------------------------- */
+
+  getMyCodes(): Promise<MyCodesResponse> {
+    return apiRequest<MyCodesResponse>('/api/my/codes');
+  },
+
+  createMyCode(input: {
+    label?: string;
+    durationHours?: number;
+  }): Promise<AccessCodeResponse> {
+    return apiRequest<AccessCodeResponse>('/api/my/codes', {
+      method: 'POST',
+      body: input
+    });
+  },
+
+  deleteMyCode(codeId: string): Promise<{ ok: true }> {
+    return apiRequest(`/api/my/codes/${encodeURIComponent(codeId)}`, {
+      method: 'DELETE'
+    });
   }
 } as const;
+
+/** 访问码展示格式：ABCD-EFGH。 */
+export function formatAccessCode(code: string): string {
+  const normalized = code.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+  if (normalized.length !== 8) return normalized;
+  return `${normalized.slice(0, 4)}-${normalized.slice(4)}`;
+}

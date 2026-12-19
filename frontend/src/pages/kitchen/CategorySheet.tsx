@@ -10,7 +10,12 @@ import { Icon } from './icons';
 export interface CategorySheetProps {
   category: Category | null;
   onClose: () => void;
-  onSaved: (menu: MenuSnapshot, name: string, wasEdit: boolean) => void;
+  onSaved: (
+    menu: MenuSnapshot,
+    name: string,
+    wasEdit: boolean,
+    serverTime?: string
+  ) => void;
   onSyncMenu: () => void;
 }
 
@@ -23,6 +28,8 @@ export function CategorySheet({ category, onClose, onSaved, onSyncMenu }: Catego
 
   const overlayRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const overlayPointerDownRef = useRef(false);
+  const overlayPointerUpRef = useRef(false);
   const submittingRef = useRef(false);
 
   useDialogMount(dialogRef);
@@ -78,7 +85,7 @@ export function CategorySheet({ category, onClose, onSaved, onSyncMenu }: Catego
         isEdit && category
           ? await api.updateCategory(category.id, payload)
           : await api.createCategory(payload);
-      onSaved(result, trimmedName, isEdit);
+      onSaved(result, trimmedName, isEdit, result.serverTime);
     } catch (submitError) {
       submittingRef.current = false;
       setSubmitting(false);
@@ -92,7 +99,19 @@ export function CategorySheet({ category, onClose, onSaved, onSyncMenu }: Catego
       className="k-sheet-overlay"
       ref={overlayRef}
       onMouseDown={(event) => {
-        if (event.target === overlayRef.current) close();
+        overlayPointerDownRef.current = event.target === overlayRef.current;
+      }}
+      onMouseUp={(event) => {
+        overlayPointerUpRef.current = event.target === overlayRef.current;
+      }}
+      onClick={(event) => {
+        const closeFromBackdrop =
+          overlayPointerDownRef.current &&
+          overlayPointerUpRef.current &&
+          event.target === overlayRef.current;
+        overlayPointerDownRef.current = false;
+        overlayPointerUpRef.current = false;
+        if (closeFromBackdrop) close();
       }}
     >
       <div

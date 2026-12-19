@@ -44,6 +44,8 @@ export interface OrderItem {
 export interface Order {
   id: string;
   number: number;
+  tableId: string;
+  tableName?: string;
   items: OrderItem[];
   note: string;
   serveAfterMinutes: number;

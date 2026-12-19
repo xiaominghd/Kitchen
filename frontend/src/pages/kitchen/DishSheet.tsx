@@ -56,7 +56,12 @@ export interface DishSheetProps {
   onRefreshAiStatus: () => void;
   askConfirm: (options: ConfirmOptions) => Promise<boolean>;
   onClose: () => void;
-  onSaved: (menu: MenuSnapshot, name: string, wasEdit: boolean) => void;
+  onSaved: (
+    menu: MenuSnapshot,
+    name: string,
+    wasEdit: boolean,
+    serverTime?: string
+  ) => void;
   onSyncMenu: () => void;
   /** 上层确认框打开时暂停本表单的 Esc 处理。 */
   suspended?: boolean;
@@ -136,6 +141,8 @@ export function DishSheet({
 
   const overlayRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const overlayPointerDownRef = useRef(false);
+  const overlayPointerUpRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const aliveRef = useRef(true);
   const submittingRef = useRef(false);
@@ -559,7 +566,7 @@ export function DishSheet({
         isEdit && dish
           ? await api.updateDish(dish.id, fields)
           : await api.createDish({ ...fields, name: trimmedName, category } as CreateDishInput);
-      onSaved(result, trimmedName, isEdit);
+      onSaved(result, trimmedName, isEdit, result.serverTime);
     } catch (submitError) {
       submittingRef.current = false;
       setSubmitting(false);
@@ -580,7 +587,19 @@ export function DishSheet({
       className="k-sheet-overlay"
       ref={overlayRef}
       onMouseDown={(event) => {
-        if (event.target === overlayRef.current) close();
+        overlayPointerDownRef.current = event.target === overlayRef.current;
+      }}
+      onMouseUp={(event) => {
+        overlayPointerUpRef.current = event.target === overlayRef.current;
+      }}
+      onClick={(event) => {
+        const closeFromBackdrop =
+          overlayPointerDownRef.current &&
+          overlayPointerUpRef.current &&
+          event.target === overlayRef.current;
+        overlayPointerDownRef.current = false;
+        overlayPointerUpRef.current = false;
+        if (closeFromBackdrop) close();
       }}
     >
       <div

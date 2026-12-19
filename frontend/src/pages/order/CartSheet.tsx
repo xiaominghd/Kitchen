@@ -82,9 +82,6 @@ export default function CartSheet({
         <div className="sheet-grip" aria-hidden="true" />
         <header className="sheet-head">
           <div>
-            <p className="eyebrow">
-              {mode === 'add' ? 'ADD TO ORDER' : 'YOUR ORDER'}
-            </p>
             <h2 id="sheetTitle">{mode === 'add' ? '再加几道' : '确认这一单'}</h2>
             <p>
               {mode === 'add'

@@ -19,6 +19,8 @@ export type IconName =
   | 'arrowRight'
   | 'receipt'
   | 'book'
+  | 'key'
+  | 'logout'
   | 'up'
   | 'down';
 
@@ -116,6 +118,20 @@ function iconPaths(name: IconName): ReactNode {
         <>
           <path d="M5 5.5A1.5 1.5 0 0 1 6.5 4H19v16H6.5A1.5 1.5 0 0 1 5 18.5Z" />
           <path d="M9 8h6M9 12h4M5 16.5h5" />
+        </>
+      );
+    case 'key':
+      return (
+        <>
+          <circle cx="8" cy="12" r="3.5" />
+          <path d="M11.5 12H21M17 12v3.5M20 12v2.5" />
+        </>
+      );
+    case 'logout':
+      return (
+        <>
+          <path d="M10 5H6.5A1.5 1.5 0 0 0 5 6.5v11A1.5 1.5 0 0 0 6.5 19H10" />
+          <path d="M14 8l4 4-4 4M18 12H9" />
         </>
       );
     case 'up':

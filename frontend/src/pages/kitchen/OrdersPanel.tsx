@@ -2,19 +2,15 @@ import { useRef, useState } from 'react';
 import { api } from '../../lib/api';
 import type { Order, UpdateOrderInput } from '../../types';
 import {
-  HISTORY_LIMIT,
-  isActiveStatus,
   PRIMARY_ACTIONS,
   STATUS_LABEL
 } from './constants';
 import {
   describeError,
   fmtTime,
-  formatDateTime,
   isMissingOrConflictError,
   serveLabel,
   sortActiveOrders,
-  sortOrders,
   sumQty
 } from './format';
 import { Icon } from './icons';
@@ -25,7 +21,11 @@ type PrimaryActionKind = 'accept' | 'start' | 'finish';
 export interface OrdersPanelProps {
   orders: Order[];
   hidden?: boolean;
-  onOrdersApplied: (orders: Order[], source: OrdersSource) => void;
+  onOrdersApplied: (
+    orders: Order[],
+    source: OrdersSource,
+    serverTime?: string
+  ) => void;
   onSyncOrders: () => Promise<boolean>;
   onSyncAll: () => Promise<boolean>;
   askConfirm: (options: ConfirmOptions) => Promise<boolean>;
@@ -61,9 +61,14 @@ function OrderTicket({ order, isBusy, anyBusy, onPrimary, onCancel }: OrderTicke
           <span className="k-ticket-hash">#</span>
           {order.number}
         </div>
-        <span className={`k-status k-status--${order.status}`}>
-          {STATUS_LABEL[order.status] || order.status}
-        </span>
+        <div className="k-ticket-head-side">
+          {order.tableName ? (
+            <span className="k-ticket-table">{order.tableName}</span>
+          ) : null}
+          <span className={`k-status k-status--${order.status}`}>
+            {STATUS_LABEL[order.status] || order.status}
+          </span>
+        </div>
       </header>
 
       <div className="k-ticket-info">
@@ -101,7 +106,7 @@ function OrderTicket({ order, isBusy, anyBusy, onPrimary, onCancel }: OrderTicke
 
       {order.note ? (
         <div className="k-ticket-note">
-          <span className="k-ticket-note-label">她的备注</span>
+          <span className="k-ticket-note-label">点餐备注</span>
           <p>{order.note}</p>
         </div>
       ) : null}
@@ -152,38 +157,23 @@ export function OrdersPanel({
   ordersRef.current = orders;
 
   const orderBusyRef = useRef<string | null>(null);
-  const historyBusyRef = useRef(false);
   const refreshingRef = useRef(false);
   const [orderBusyId, setOrderBusyId] = useState<string | null>(null);
-  const [historyBusy, setHistoryBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
-  const anyBusy = orderBusyId !== null || historyBusy || refreshing;
+  const anyBusy = orderBusyId !== null || refreshing;
   const activeOrders = sortActiveOrders(orders);
-  const historyOrders = sortOrders(
-    orders.filter((order) => !isActiveStatus(order.status))
-  );
-  const shownHistory = historyOrders.slice(0, HISTORY_LIMIT);
 
   const activeSummary =
     activeOrders.length > 0
       ? `共 ${activeOrders.length} 单在手，按先来后到排列。`
       : '暂时没有待处理的订单。';
 
-  let historySummary: string;
-  if (historyOrders.length === 0) {
-    historySummary = '还没有历史记录。';
-  } else if (historyOrders.length > HISTORY_LIMIT) {
-    historySummary = `共 ${historyOrders.length} 单，显示最近 ${HISTORY_LIMIT} 单。`;
-  } else {
-    historySummary = `共 ${historyOrders.length} 单。`;
-  }
-
   const performOrderAction = async (
     orderId: string,
     action: PrimaryActionKind | 'cancel'
   ) => {
-    if (orderBusyRef.current || historyBusyRef.current || refreshingRef.current) return;
+    if (orderBusyRef.current || refreshingRef.current) return;
 
     const order = ordersRef.current.find((item) => item.id === orderId);
     if (!order) {
@@ -200,9 +190,9 @@ export function OrdersPanel({
         action === 'cancel'
           ? { action: 'cancel', by: 'chef' }
           : { action };
-      const result = await api.updateOrder(orderId, input);
+      const result = await api.updateAdminOrder(orderId, input);
       if (Array.isArray(result?.orders)) {
-        onOrdersApplied(result.orders, 'local');
+        onOrdersApplied(result.orders, 'local', result.serverTime);
       }
 
       if (action === 'accept') {
@@ -212,7 +202,7 @@ export function OrdersPanel({
       } else if (action === 'finish') {
         pushToast('开饭啦，辛苦啦。', 'success');
       } else {
-        pushToast('已取消这一单，记得跟她说一声。', 'info');
+        pushToast('已取消这一单，记得知会点餐的人。', 'info');
       }
     } catch (error) {
       pushToast(describeError(error, '操作没有成功，请再试一次。'), 'error');
@@ -226,7 +216,7 @@ export function OrdersPanel({
   };
 
   const askCancelOrder = async (orderId: string) => {
-    if (orderBusyRef.current || historyBusyRef.current || refreshingRef.current) return;
+    if (orderBusyRef.current || refreshingRef.current) return;
 
     const order = ordersRef.current.find((item) => item.id === orderId);
     if (!order) {
@@ -237,7 +227,7 @@ export function OrdersPanel({
 
     const confirmed = await askConfirm({
       title: '今天做不了这一单？',
-      text: `订单 #${order.number} 会取消，取消后没法恢复。她那边会收到提醒，记得再跟她说一声。`,
+      text: `订单 #${order.number} 会取消，取消后没法恢复。点餐方会收到提醒，记得知会一声。`,
       okText: '取消这一单',
       cancelText: '再想想',
       danger: true
@@ -246,48 +236,8 @@ export function OrdersPanel({
     await performOrderAction(orderId, 'cancel');
   };
 
-  const askClearHistory = async () => {
-    if (orderBusyRef.current || historyBusyRef.current || refreshingRef.current) return;
-
-    const historyCount = ordersRef.current.filter(
-      (order) => !isActiveStatus(order.status)
-    ).length;
-    if (historyCount === 0) {
-      pushToast('还没有历史记录可以清空。', 'info');
-      return;
-    }
-
-    const confirmed = await askConfirm({
-      title: '清空厨房记录？',
-      text: '只会清掉已经开饭和已取消的历史订单，正在进行的这一单不受影响。',
-      okText: '清空记录',
-      cancelText: '再想想',
-      danger: true
-    });
-    if (!confirmed) return;
-    if (historyBusyRef.current) return;
-
-    historyBusyRef.current = true;
-    setHistoryBusy(true);
-    try {
-      const result = await api.clearOrderHistory();
-      if (Array.isArray(result?.orders)) {
-        onOrdersApplied(result.orders, 'local');
-      }
-      pushToast('历史记录已经清空。', 'success');
-    } catch (error) {
-      pushToast(describeError(error, '清空失败，请再试一次。'), 'error');
-      if (isMissingOrConflictError(error)) {
-        void onSyncOrders();
-      }
-    } finally {
-      historyBusyRef.current = false;
-      setHistoryBusy(false);
-    }
-  };
-
   const handleRefresh = async () => {
-    if (orderBusyRef.current || historyBusyRef.current || refreshingRef.current) return;
+    if (orderBusyRef.current || refreshingRef.current) return;
     refreshingRef.current = true;
     setRefreshing(true);
     const ok = await onSyncAll();
@@ -347,7 +297,7 @@ export function OrdersPanel({
                 <div className="k-idle-copy">
                   <h3 className="k-idle-title">厨房暂时待命</h3>
                   <p className="k-idle-text">
-                    她一提交订单，小票就会出现在这里。趁现在去整理一下菜单。
+                    有人提交订单，小票就会出现在这里。趁现在去整理一下菜单。
                   </p>
                 </div>
                 <button
@@ -360,74 +310,6 @@ export function OrdersPanel({
                   菜单管理
                 </button>
               </div>
-            )}
-          </div>
-        </section>
-
-        <section className="k-block" aria-labelledby="historyTitle">
-          <div className="k-block-head">
-            <div>
-              <h2 id="historyTitle">厨房记录</h2>
-              <p>{historySummary}</p>
-            </div>
-            <button
-              className="k-text-btn k-text-btn-danger"
-              type="button"
-              onClick={() => void askClearHistory()}
-              data-action="clear-history"
-              data-testid="clear-history"
-              disabled={anyBusy || historyOrders.length === 0}
-            >
-              {historyBusy ? '清空中…' : '清空记录'}
-            </button>
-          </div>
-
-          <div className="k-history" data-testid="order-history-list">
-            {shownHistory.length > 0 ? (
-              shownHistory.map((order) => {
-                const isDone = order.status === 'done';
-                const when =
-                  order.doneAt || order.cancelledAt || order.updatedAt || order.createdAt;
-                const itemsSummary = (Array.isArray(order.items) ? order.items : [])
-                  .map(
-                    (item) =>
-                      `${item.name}${Number(item.qty) > 1 ? `×${Number(item.qty)}` : ''}`
-                  )
-                  .join('、');
-
-                const extraParts: string[] = [];
-                if (order.status === 'cancelled') {
-                  if (order.cancelledBy === 'chef') extraParts.push('大厨取消');
-                  else if (order.cancelledBy === 'customer') extraParts.push('顾客取消');
-                  if (order.cancelReason) extraParts.push(order.cancelReason);
-                }
-
-                return (
-                  <div
-                    className="k-history-row"
-                    key={order.id}
-                    data-testid={`history-row-${order.id}`}
-                  >
-                    <span className={`k-status k-status--${isDone ? 'done' : 'cancelled'}`}>
-                      {isDone ? '已开饭' : '已取消'}
-                    </span>
-                    <div className="k-history-main">
-                      <div className="k-history-title">
-                        {itemsSummary || '（没有菜品记录）'}
-                      </div>
-                      <div className="k-history-meta">
-                        {formatDateTime(when)}
-                        {extraParts.length > 0
-                          ? ` · ${extraParts.join(' · ')}`
-                          : ''}
-                      </div>
-                    </div>
-                    <span className="k-history-number">#{order.number}</span>
-                  </div>
-                );
-              })
-            ) : (
-              <div className="k-history-empty">已经开饭或取消的订单会记在这里。</div>
             )}
           </div>
         </section>

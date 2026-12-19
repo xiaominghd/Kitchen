@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent, RefObject } from 'react';
 import { Link } from 'react-router-dom';
 import '../styles/kitchen.css';
 import { useServerEvents } from '../hooks/useServerEvents';
-import { api } from '../lib/api';
+import { ADMIN_API_EVENTS_URL, api } from '../lib/api';
+import { isStaleServerTime, serverTimeMs } from '../lib/freshness';
 import type { Category, Dish, MenuSnapshot, Order } from '../types';
+import { AccessPanel } from './kitchen/AccessPanel';
 import { CategorySheet } from './kitchen/CategorySheet';
 import { ConfirmDialog } from './kitchen/ConfirmDialog';
 import { isActiveStatus } from './kitchen/constants';
@@ -20,6 +22,7 @@ import { useToasts } from './kitchen/hooks';
 import { BrandMark, Icon } from './kitchen/icons';
 import { MenuPanel } from './kitchen/MenuPanel';
 import { OrdersPanel } from './kitchen/OrdersPanel';
+import { HistoryPanel } from './kitchen/HistoryPanel';
 import { ToastStack } from './kitchen/ToastStack';
 import type {
   AiStatusState,
@@ -50,7 +53,13 @@ function useDocumentTitle(pendingCount: number, activeCount: number): void {
   }, [activeCount, pendingCount]);
 }
 
-export default function KitchenPage() {
+export interface KitchenPageProps {
+  onLogout: () => Promise<void> | void;
+}
+
+const KITCHEN_TABS: KitchenTab[] = ['orders', 'history', 'menu', 'access'];
+
+export default function KitchenPage({ onLogout }: KitchenPageProps) {
   const { toasts, pushToast } = useToasts();
 
   const [orders, setOrders] = useState<Order[]>([]);
@@ -75,12 +84,22 @@ export default function KitchenPage() {
   const bootTokenRef = useRef(0);
   const aiTokenRef = useRef(0);
   const bannerRefreshingRef = useRef(false);
+  const latestOrdersServerTimeRef = useRef(0);
+  const latestMenuServerTimeRef = useRef(0);
   const confirmResolverRef = useRef<((ok: boolean) => void) | null>(null);
   const tabOrdersRef = useRef<HTMLButtonElement>(null);
+  const tabHistoryRef = useRef<HTMLButtonElement>(null);
   const tabMenuRef = useRef<HTMLButtonElement>(null);
+  const tabAccessRef = useRef<HTMLButtonElement>(null);
 
   const applyOrders = useCallback(
-    (nextOrders: Order[], source: OrdersSource) => {
+    (nextOrders: Order[], source: OrdersSource, serverTime?: string) => {
+      const stamp = serverTimeMs(serverTime);
+      if (isStaleServerTime(latestOrdersServerTimeRef.current, stamp)) {
+        return;
+      }
+      if (Number.isFinite(stamp)) latestOrdersServerTimeRef.current = stamp;
+
       const next = sortOrders(nextOrders);
       const previous = ordersRef.current;
 
@@ -110,15 +129,20 @@ export default function KitchenPage() {
     [pushToast]
   );
 
-  const applyMenu = useCallback((nextMenu: MenuSnapshot) => {
+  const applyMenu = useCallback((nextMenu: MenuSnapshot, serverTime?: string) => {
+    const stamp = serverTimeMs(serverTime);
+    if (isStaleServerTime(latestMenuServerTimeRef.current, stamp)) {
+      return;
+    }
+    if (Number.isFinite(stamp)) latestMenuServerTimeRef.current = stamp;
     setMenu(normalizeMenu(nextMenu));
   }, []);
 
   const syncOrders = useCallback(async (): Promise<boolean> => {
     try {
-      const payload = await api.getState();
+      const payload = await api.getAdminState();
       if (Array.isArray(payload?.orders)) {
-        applyOrders(payload.orders, 'sync');
+        applyOrders(payload.orders, 'sync', payload.serverTime);
       }
       return true;
     } catch {
@@ -133,7 +157,7 @@ export default function KitchenPage() {
         Array.isArray(payload?.categories) &&
         Array.isArray(payload?.dishes)
       ) {
-        applyMenu(payload);
+        applyMenu(payload, payload.serverTime);
       }
       return true;
     } catch {
@@ -144,17 +168,17 @@ export default function KitchenPage() {
   const syncAll = useCallback(async (): Promise<boolean> => {
     try {
       const [statePayload, menuPayload] = await Promise.all([
-        api.getState(),
+        api.getAdminState(),
         api.getMenu()
       ]);
       if (Array.isArray(statePayload?.orders)) {
-        applyOrders(statePayload.orders, 'sync');
+        applyOrders(statePayload.orders, 'sync', statePayload.serverTime);
       }
       if (
         Array.isArray(menuPayload?.categories) &&
         Array.isArray(menuPayload?.dishes)
       ) {
-        applyMenu(menuPayload);
+        applyMenu(menuPayload, menuPayload.serverTime);
       }
       return true;
     } catch {
@@ -171,7 +195,7 @@ export default function KitchenPage() {
 
     try {
       const [statePayload, menuPayload] = await Promise.all([
-        api.getState(),
+        api.getAdminState(),
         api.getMenu()
       ]);
       if (token !== bootTokenRef.current) return;
@@ -188,6 +212,14 @@ export default function KitchenPage() {
       }
 
       const nextOrders = sortOrders(statePayload.orders);
+      const ordersStamp = serverTimeMs(statePayload.serverTime);
+      if (Number.isFinite(ordersStamp)) {
+        latestOrdersServerTimeRef.current = ordersStamp;
+      }
+      const menuStamp = serverTimeMs(menuPayload.serverTime);
+      if (Number.isFinite(menuStamp)) {
+        latestMenuServerTimeRef.current = menuStamp;
+      }
       ordersRef.current = nextOrders;
       ordersLoadedRef.current = true;
       setOrders(nextOrders);
@@ -213,9 +245,13 @@ export default function KitchenPage() {
 
   const connection = useServerEvents({
     enabled: booted,
-    onOrders: (payload) => applyOrders(payload.orders, 'sse'),
+    url: ADMIN_API_EVENTS_URL,
+    onOrders: (payload) => applyOrders(payload.orders, 'sse', payload.serverTime),
     onMenu: (payload) =>
-      applyMenu({ categories: payload.categories, dishes: payload.dishes }),
+      applyMenu(
+        { categories: payload.categories, dishes: payload.dishes },
+        payload.serverTime
+      ),
     // 连接建立 / 重连成功后服务端会立即推送当前 orders 与 menu，无需额外全量请求。
     onUnsupported: () => setUnsupported(true)
   });
@@ -356,12 +392,25 @@ export default function KitchenPage() {
   const handleTabKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
+    const currentIndex = KITCHEN_TABS.indexOf(tab);
     let next: KitchenTab;
-    if (event.key === 'Home') next = 'orders';
-    else if (event.key === 'End') next = 'menu';
-    else next = tab === 'orders' ? 'menu' : 'orders';
+    if (event.key === 'Home') next = KITCHEN_TABS[0];
+    else if (event.key === 'End') next = KITCHEN_TABS[KITCHEN_TABS.length - 1];
+    else {
+      const delta = event.key === 'ArrowRight' ? 1 : -1;
+      next =
+        KITCHEN_TABS[
+          (currentIndex + delta + KITCHEN_TABS.length) % KITCHEN_TABS.length
+        ];
+    }
     selectTab(next);
-    (next === 'orders' ? tabOrdersRef : tabMenuRef).current?.focus();
+    const refs: Record<KitchenTab, RefObject<HTMLButtonElement | null>> = {
+      orders: tabOrdersRef,
+      history: tabHistoryRef,
+      menu: tabMenuRef,
+      access: tabAccessRef
+    };
+    refs[next].current?.focus();
   };
 
   const handleSyncMenu = useCallback(() => {
@@ -381,8 +430,13 @@ export default function KitchenPage() {
     setSheet({ type: 'category', category });
   };
 
-  const handleDishSaved = (nextMenu: MenuSnapshot, name: string, wasEdit: boolean) => {
-    applyMenu(nextMenu);
+  const handleDishSaved = (
+    nextMenu: MenuSnapshot,
+    name: string,
+    wasEdit: boolean,
+    serverTime?: string
+  ) => {
+    applyMenu(nextMenu, serverTime);
     setSheet(null);
     pushToast(wasEdit ? `已保存：${name}` : `已添加：${name}`, 'success');
   };
@@ -390,9 +444,10 @@ export default function KitchenPage() {
   const handleCategorySaved = (
     nextMenu: MenuSnapshot,
     name: string,
-    wasEdit: boolean
+    wasEdit: boolean,
+    serverTime?: string
   ) => {
-    applyMenu(nextMenu);
+    applyMenu(nextMenu, serverTime);
     setSheet(null);
     pushToast(wasEdit ? `已保存分类：${name}` : `已添加分类：${name}`, 'success');
   };
@@ -482,6 +537,14 @@ export default function KitchenPage() {
               去点餐页
               <Icon name="arrowRight" />
             </Link>
+            <button
+              className="k-btn k-btn-ghost k-btn-sm k-logout"
+              type="button"
+              onClick={() => void onLogout()}
+              data-testid="admin-logout"
+            >
+              退出后厨
+            </button>
           </div>
         </div>
 
@@ -532,6 +595,23 @@ export default function KitchenPage() {
             ) : null}
           </button>
           <button
+            className={`k-tab${tab === 'history' ? ' is-active' : ''}`}
+            type="button"
+            id="tabHistory"
+            role="tab"
+            aria-selected={tab === 'history'}
+            aria-controls="panelHistory"
+            tabIndex={tab === 'history' ? 0 : -1}
+            data-tab="history"
+            data-testid="tab-history"
+            ref={tabHistoryRef}
+            onClick={() => selectTab('history')}
+            onKeyDown={handleTabKeyDown}
+          >
+            <Icon name="clock" />
+            <span>记录</span>
+          </button>
+          <button
             className={`k-tab${tab === 'menu' ? ' is-active' : ''}`}
             type="button"
             id="tabMenu"
@@ -547,6 +627,23 @@ export default function KitchenPage() {
           >
             <Icon name="book" />
             <span>菜单管理</span>
+          </button>
+          <button
+            className={`k-tab${tab === 'access' ? ' is-active' : ''}`}
+            type="button"
+            id="tabAccess"
+            role="tab"
+            aria-selected={tab === 'access'}
+            aria-controls="panelAccess"
+            tabIndex={tab === 'access' ? 0 : -1}
+            data-tab="access"
+            data-testid="tab-access"
+            ref={tabAccessRef}
+            onClick={() => selectTab('access')}
+            onKeyDown={handleTabKeyDown}
+          >
+            <Icon name="key" />
+            <span>访问码</span>
           </button>
         </div>
       </nav>
@@ -625,6 +722,15 @@ export default function KitchenPage() {
               pushToast={pushToast}
               onGoMenu={() => selectTab('menu')}
             />
+            <HistoryPanel
+              orders={orders}
+              hidden={tab !== 'history'}
+              onOrdersApplied={applyOrders}
+              onSyncOrders={syncOrders}
+              onSyncAll={syncAll}
+              askConfirm={askConfirm}
+              pushToast={pushToast}
+            />
             <MenuPanel
               menu={menu}
               hidden={tab !== 'menu'}
@@ -636,6 +742,11 @@ export default function KitchenPage() {
               onEditDish={(dish) => openDishSheet(dish)}
               onAddCategory={() => openCategorySheet(null)}
               onEditCategory={(category) => openCategorySheet(category)}
+            />
+            <AccessPanel
+              hidden={tab !== 'access'}
+              askConfirm={askConfirm}
+              pushToast={pushToast}
             />
           </>
         )}

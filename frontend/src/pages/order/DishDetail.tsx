@@ -68,7 +68,12 @@ export default function DishDetail({
           <Icon name="close" />
         </button>
 
-        <div className="dish-detail-scroll">
+        <div
+          className="dish-detail-scroll"
+          role="region"
+          aria-label="菜品详情内容"
+          tabIndex={0}
+        >
           <div
             className={`dish-detail-media${
               image.showImage ? ' has-image' : ''
@@ -87,7 +92,6 @@ export default function DishDetail({
           <div className="dish-detail-content">
             <div className="dish-detail-heading">
               <div className="dish-detail-heading-main">
-                <p className="eyebrow">DISH DETAILS</p>
                 <h2 id="dish-detail-title" data-testid="dish-detail-title">
                   {dish.name}
                 </h2>

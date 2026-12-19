@@ -4,12 +4,19 @@ import { Pool } from 'pg';
 import { HttpError, httpError } from './errors';
 import type { Logger } from './logger';
 import type { TrustProxySetting } from './config';
-import type { MenuSnapshot } from './types';
+import type { MenuSnapshot, Order } from './types';
 import { MenuService } from './services/menu';
-import { OrderService } from './services/orders';
+import { OrderService, type OrderScope } from './services/orders';
 import { EventHub } from './services/event-hub';
 import { Notifier } from './services/notify';
 import { AiService, parseAiDishInput } from './services/ai';
+import {
+  AccessService,
+  ADMIN_SESSION_COOKIE,
+  ORDER_SESSION_COOKIE,
+  type OrderIdentity
+} from './services/access';
+import { InMemoryRateLimiter } from './services/rate-limit';
 import {
   isValidDishImageFilename,
   readDishImageFile
@@ -20,6 +27,7 @@ export interface AppDependencies {
   uploadDir: string;
   notify: Notifier;
   ai: AiService;
+  access: AccessService;
   logger: Logger;
   trustProxy?: TrustProxySetting;
 }
@@ -36,6 +44,8 @@ interface BodyParserError extends Error {
   type?: string;
   code?: string;
 }
+
+const ADMIN_SCOPE: OrderScope = { isAdmin: true, tableId: null };
 
 function nowIso(): string {
   return new Date().toISOString();
@@ -56,12 +66,174 @@ function isDishSaveRequest(req: Request): boolean {
   return false;
 }
 
+function readCookie(req: Request, name: string): string | undefined {
+  const header = req.headers.cookie;
+  if (!header) return undefined;
+  for (const part of header.split(';')) {
+    const index = part.indexOf('=');
+    if (index === -1) continue;
+    if (part.slice(0, index).trim() !== name) continue;
+    try {
+      return decodeURIComponent(part.slice(index + 1).trim());
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+function setAuthCookie(
+  req: Request,
+  res: Response,
+  name: string,
+  token: string,
+  expiresAt: string
+): void {
+  const maxAge = Math.max(1000, new Date(expiresAt).getTime() - Date.now());
+  res.cookie(name, token, {
+    httpOnly: true,
+    sameSite: 'lax',
+    path: '/',
+    maxAge,
+    secure: req.secure
+  });
+}
+
+function clearAuthCookie(req: Request, res: Response, name: string): void {
+  res.clearCookie(name, {
+    httpOnly: true,
+    sameSite: 'lax',
+    path: '/',
+    secure: req.secure
+  });
+}
+
+function clientKey(req: Request): string {
+  return req.ip || req.socket.remoteAddress || 'unknown';
+}
+
+function routeParam(value: string | string[] | undefined): string {
+  return Array.isArray(value) ? (value[0] ?? '') : (value ?? '');
+}
+
 export function createApp(dependencies: AppDependencies): CreatedApp {
-  const { pool, uploadDir, notify, ai, logger } = dependencies;
+  const { pool, uploadDir, notify, ai, access, logger } = dependencies;
   const app = express();
   const eventHub = new EventHub();
   const menuService = new MenuService({ pool, uploadDir, logger });
   const orderService = new OrderService({ pool });
+
+  // 同一进程内把“菜单写入 → 读取提交后的快照 → SSE 广播”串成一条链。
+  // 数据库事务锁负责跨进程的写入一致性，这条链负责避免广播乱序或发布旧快照。
+  let menuMutationTail: Promise<void> = Promise.resolve();
+  const enqueueMenuMutation = <T>(task: () => Promise<T>): Promise<T> => {
+    const next = menuMutationTail.then(task, task);
+    menuMutationTail = next.then(() => undefined, () => undefined);
+    return next;
+  };
+  const runMenuMutation = async (
+    res: Response,
+    mutate: () => Promise<MenuSnapshot>,
+    status = 200
+  ): Promise<void> => {
+    const payload = await enqueueMenuMutation(async () => {
+      const snapshot = await mutate();
+      const broadcast = menuPayload(snapshot);
+      eventHub.broadcastMenu(broadcast);
+      return broadcast;
+    });
+    res.status(status).json({ ok: true, ...payload });
+  };
+
+  const redeemLimiter = new InMemoryRateLimiter({ windowMs: 10 * 60 * 1000, maxRequests: 30 });
+  const adminAuthLimiter = new InMemoryRateLimiter({ windowMs: 10 * 60 * 1000, maxRequests: 15 });
+  const inviteLimiter = new InMemoryRateLimiter({ windowMs: 60 * 60 * 1000, maxRequests: 30 });
+
+  const enforceLimit = (
+    limiter: InMemoryRateLimiter,
+    key: string,
+    res: Response,
+    message: string,
+    code: string
+  ): void => {
+    const result = limiter.consume(key);
+    if (!result.allowed) {
+      res.setHeader('Retry-After', String(Math.max(1, Math.ceil(result.retryAfterMs / 1000))));
+      throw httpError(429, message, code);
+    }
+  };
+
+  const loadOrderIdentity = (req: Request): Promise<OrderIdentity | null> =>
+    access.getOrderIdentity(readCookie(req, ORDER_SESSION_COOKIE));
+
+  const requireAnySession = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> => {
+    const order = await loadOrderIdentity(req);
+    const admin = await access.isAdminSession(readCookie(req, ADMIN_SESSION_COOKIE));
+    if (!admin && !order) {
+      throw httpError(401, '请先输入访问码。', 'AUTH_REQUIRED');
+    }
+    res.locals.admin = admin;
+    res.locals.order = order;
+    next();
+  };
+
+  const requireAdmin = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> => {
+    const admin = await access.isAdminSession(readCookie(req, ADMIN_SESSION_COOKIE));
+    if (!admin) {
+      throw httpError(401, '请先登录后厨。', 'ADMIN_AUTH_REQUIRED');
+    }
+    res.locals.admin = true;
+    res.locals.order = null;
+    next();
+  };
+
+  const requireMember = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> => {
+    const order = await loadOrderIdentity(req);
+    if (!order) {
+      throw httpError(401, '请先输入访问码。', 'AUTH_REQUIRED');
+    }
+    if (order.role !== 'member') {
+      throw httpError(403, '临时码只能点餐，不能邀请别人。', 'FORBIDDEN');
+    }
+    res.locals.order = order;
+    next();
+  };
+
+  /**
+   * 点餐端接口优先按点餐会话隔离；没有点餐会话时允许管理端调用（兼容旧脚本与测试）。
+   * 后厨端需要的全量接口在 /api/admin/* 下，始终按管理端处理。
+   */
+  const orderScope = (res: Response): OrderScope => {
+    const order = res.locals.order as OrderIdentity | null | undefined;
+    if (order) return { isAdmin: false, tableId: order.tableId };
+    if (res.locals.admin === true) return ADMIN_SCOPE;
+    throw httpError(401, '请先输入访问码。', 'AUTH_REQUIRED');
+  };
+
+  /** 广播必须带全量订单，各 SSE 连接按自己的餐桌过滤。 */
+  const publishOrders = async (
+    scope: OrderScope
+  ): Promise<{ orders: Order[]; serverTime: string }> => {
+    const allOrders = await orderService.listOrders();
+    const serverTime = nowIso();
+    eventHub.broadcastOrders({ orders: allOrders, serverTime });
+    const visible = scope.isAdmin
+      ? allOrders
+      : allOrders.filter((order) => order.tableId === scope.tableId);
+    return { orders: visible, serverTime };
+  };
 
   app.disable('x-powered-by');
   if (dependencies.trustProxy !== undefined) {
@@ -110,21 +282,191 @@ export function createApp(dependencies: AppDependencies): CreatedApp {
     }
   });
 
-  app.get('/api/state', async (_req, res) => {
+  /* ---------------------------------------------------------------------- */
+  /* 入口：选择点餐的地方 / 管理端登录                                        */
+  /* ---------------------------------------------------------------------- */
+
+  app.get('/api/entry/tables', async (_req, res) => {
+    const tables = await access.listTables();
+    res.json({ ok: true, tables });
+  });
+
+  app.get('/api/auth/session', async (req, res) => {
+    const [configured, admin, order] = await Promise.all([
+      access.adminConfigured(),
+      access.isAdminSession(readCookie(req, ADMIN_SESSION_COOKIE)),
+      loadOrderIdentity(req)
+    ]);
+    res.json({
+      ok: true,
+      admin: { configured, authenticated: admin },
+      order
+    });
+  });
+
+  app.post('/api/auth/redeem', async (req, res) => {
+    enforceLimit(
+      redeemLimiter,
+      clientKey(req),
+      res,
+      '访问码试得太频繁了，请稍后再试。',
+      'AUTH_RATE_LIMITED'
+    );
+    const result = await access.redeemCode(req.body?.tableId, req.body?.code);
+    setAuthCookie(req, res, ORDER_SESSION_COOKIE, result.token, result.identity.expiresAt);
+    res.json({ ok: true, order: result.identity });
+  });
+
+  app.post('/api/auth/admin/setup', async (req, res) => {
+    enforceLimit(
+      adminAuthLimiter,
+      clientKey(req),
+      res,
+      '尝试次数太多，请稍后再试。',
+      'ADMIN_AUTH_RATE_LIMITED'
+    );
+    await access.setAdminPassword(req.body?.password);
+    const session = await access.createAdminSession();
+    setAuthCookie(req, res, ADMIN_SESSION_COOKIE, session.token, session.expiresAt);
+    res.status(201).json({ ok: true, admin: { configured: true, authenticated: true } });
+  });
+
+  app.post('/api/auth/admin/login', async (req, res) => {
+    enforceLimit(
+      adminAuthLimiter,
+      clientKey(req),
+      res,
+      '尝试次数太多，请稍后再试。',
+      'ADMIN_AUTH_RATE_LIMITED'
+    );
+    if (!(await access.adminConfigured())) {
+      throw httpError(409, '还没有设置管理密码。', 'ADMIN_NOT_CONFIGURED');
+    }
+    const valid = await access.verifyAdminPassword(req.body?.password);
+    if (!valid) {
+      throw httpError(401, '管理密码不对。', 'INVALID_ADMIN_PASSWORD');
+    }
+    const session = await access.createAdminSession();
+    setAuthCookie(req, res, ADMIN_SESSION_COOKIE, session.token, session.expiresAt);
+    res.json({ ok: true, admin: { configured: true, authenticated: true } });
+  });
+
+  app.post('/api/auth/logout', async (req, res) => {
+    const scope = req.body?.scope;
+    if (scope === 'admin' || scope === 'all') {
+      await access.deleteAdminSession(readCookie(req, ADMIN_SESSION_COOKIE));
+      clearAuthCookie(req, res, ADMIN_SESSION_COOKIE);
+    }
+    if (scope === 'order' || scope === 'all') {
+      await access.deleteOrderSession(readCookie(req, ORDER_SESSION_COOKIE));
+      clearAuthCookie(req, res, ORDER_SESSION_COOKIE);
+    }
+    res.json({ ok: true });
+  });
+
+  /* ---------------------------------------------------------------------- */
+  /* 管理端：访问码与餐桌                                                     */
+  /* ---------------------------------------------------------------------- */
+
+  app.get('/api/access/overview', requireAdmin, async (_req, res) => {
+    const overview = await access.adminOverview();
+    res.json({ ok: true, ...overview });
+  });
+
+  app.post('/api/access/tables', requireAdmin, async (req, res) => {
+    const table = await access.createTable(req.body);
+    res.status(201).json({ ok: true, table });
+  });
+
+  app.patch('/api/access/tables/:id', requireAdmin, async (req, res) => {
+    const table = await access.updateTable(routeParam(req.params.id), req.body);
+    res.json({ ok: true, table });
+  });
+
+  app.delete('/api/access/tables/:id', requireAdmin, async (req, res) => {
+    await access.deleteTable(routeParam(req.params.id));
+    res.json({ ok: true });
+  });
+
+  app.patch('/api/access/settings', requireAdmin, async (req, res) => {
+    const settings = await access.updateSettings(req.body);
+    res.json({ ok: true, settings });
+  });
+
+  app.post('/api/access/codes', requireAdmin, async (req, res) => {
+    const code = await access.createCode(req.body, 'admin');
+    res.status(201).json({ ok: true, code });
+  });
+
+  app.delete('/api/access/codes/:id', requireAdmin, async (req, res) => {
+    await access.deleteCode(routeParam(req.params.id));
+    res.json({ ok: true });
+  });
+
+  /* ---------------------------------------------------------------------- */
+  /* 点餐端：长期码持有人可以派出临时码                                        */
+  /* ---------------------------------------------------------------------- */
+
+  app.get('/api/my/codes', requireMember, async (_req, res) => {
+    const order = res.locals.order as OrderIdentity;
+    const [codes, settings] = await Promise.all([
+      access.listMemberTempCodes(order.tableId),
+      access.getSettings()
+    ]);
+    res.json({ ok: true, codes, settings });
+  });
+
+  app.post('/api/my/codes', requireMember, async (req, res) => {
+    const order = res.locals.order as OrderIdentity;
+    enforceLimit(
+      inviteLimiter,
+      `${clientKey(req)}:${order.tableId}`,
+      res,
+      '临时码派得太频繁了，请稍后再试。',
+      'INVITE_RATE_LIMITED'
+    );
+    const code = await access.createCode(
+      { ...req.body, kind: 'temp' },
+      'member',
+      { fixedTableId: order.tableId }
+    );
+    res.status(201).json({ ok: true, code });
+  });
+
+  app.delete('/api/my/codes/:id', requireMember, async (req, res) => {
+    const order = res.locals.order as OrderIdentity;
+    await access.deleteMemberTempCode(routeParam(req.params.id), order.tableId);
+    res.json({ ok: true });
+  });
+
+  /* ---------------------------------------------------------------------- */
+  /* 菜单 / 状态 / 事件                                                       */
+  /* ---------------------------------------------------------------------- */
+
+  app.get('/api/menu', requireAnySession, async (_req, res) => {
+    const snapshot = await menuService.getMenu();
+    res.json({ ok: true, categories: snapshot.categories, dishes: snapshot.dishes, serverTime: nowIso() });
+  });
+
+  app.get('/api/state', requireAnySession, async (_req, res) => {
+    const scope = orderScope(res);
+    const orders = await orderService.listOrders(scope);
+    res.json({ ok: true, orders, serverTime: nowIso() });
+  });
+
+  app.get('/api/admin/state', requireAdmin, async (_req, res) => {
     const orders = await orderService.listOrders();
     res.json({ ok: true, orders, serverTime: nowIso() });
   });
 
-  app.get('/api/menu', async (_req, res) => {
-    const snapshot = await menuService.getMenu();
-    res.json({ ok: true, categories: snapshot.categories, dishes: snapshot.dishes });
-  });
-
-  app.get('/api/events', async (req, res) => {
-    const connection = eventHub.register(req, res);
+  app.get('/api/events', requireAnySession, async (req, res) => {
+    const scope = orderScope(res);
+    const connection = eventHub.register(req, res, {
+      tableId: scope.isAdmin ? null : scope.tableId
+    });
     try {
       const [orders, menu] = await Promise.all([
-        orderService.listOrders(),
+        orderService.listOrders(scope),
         menuService.getMenu()
       ]);
       const serverTime = nowIso();
@@ -138,19 +480,36 @@ export function createApp(dependencies: AppDependencies): CreatedApp {
     }
   });
 
-  app.get('/api/notify/status', (_req, res) => {
+  app.get('/api/admin/events', requireAdmin, async (req, res) => {
+    const connection = eventHub.register(req, res, { tableId: null });
+    try {
+      const [orders, menu] = await Promise.all([
+        orderService.listOrders(),
+        menuService.getMenu()
+      ]);
+      const serverTime = nowIso();
+      connection.markReady([
+        { event: 'orders', payload: { orders, serverTime } },
+        { event: 'menu', payload: { categories: menu.categories, dishes: menu.dishes, serverTime } }
+      ]);
+    } catch {
+      logger.error('[SSE] 管理端初始数据读取失败，已关闭该连接。');
+      connection.fail();
+    }
+  });
+
+  app.get('/api/notify/status', requireAdmin, (_req, res) => {
     res.json({ ok: true, ...notify.getStatus() });
   });
 
-  app.get('/api/ai/status', (_req, res) => {
+  app.get('/api/ai/status', requireAdmin, (_req, res) => {
     res.json({ ok: true, ...ai.getStatus() });
   });
 
-  app.post('/api/ai/dish-details', async (req, res) => {
+  app.post('/api/ai/dish-details', requireAdmin, async (req, res) => {
     ai.ensureAvailable();
     const input = parseAiDishInput(req.body);
-    const clientKey = req.ip || req.socket.remoteAddress || 'unknown';
-    const limit = ai.consumeRateLimit(clientKey);
+    const limit = ai.consumeRateLimit(clientKey(req));
     if (!limit.allowed) {
       const retryAfterSeconds = Math.max(1, Math.ceil(limit.retryAfterMs / 1000));
       res.setHeader('Retry-After', String(retryAfterSeconds));
@@ -161,67 +520,72 @@ export function createApp(dependencies: AppDependencies): CreatedApp {
     res.json({ ok: true, ...details });
   });
 
-  app.post('/api/menu/categories', async (req, res) => {
-    const snapshot = await menuService.createCategory(req.body);
-    eventHub.broadcastMenu(menuPayload(snapshot));
-    res.status(201).json({ ok: true, categories: snapshot.categories, dishes: snapshot.dishes });
+  app.post('/api/menu/categories', requireAdmin, async (req, res) => {
+    await runMenuMutation(res, () => menuService.createCategory(req.body), 201);
   });
 
-  app.patch('/api/menu/categories/:id', async (req, res) => {
-    const snapshot = await menuService.updateCategory(req.params.id, req.body);
-    eventHub.broadcastMenu(menuPayload(snapshot));
-    res.json({ ok: true, categories: snapshot.categories, dishes: snapshot.dishes });
+  app.patch('/api/menu/categories/:id', requireAdmin, async (req, res) => {
+    await runMenuMutation(res, () => menuService.updateCategory(routeParam(req.params.id), req.body));
   });
 
-  app.delete('/api/menu/categories/:id', async (req, res) => {
-    const snapshot = await menuService.deleteCategory(req.params.id);
-    eventHub.broadcastMenu(menuPayload(snapshot));
-    res.json({ ok: true, categories: snapshot.categories, dishes: snapshot.dishes });
+  app.delete('/api/menu/categories/:id', requireAdmin, async (req, res) => {
+    await runMenuMutation(res, () => menuService.deleteCategory(routeParam(req.params.id)));
   });
 
-  app.post('/api/menu/dishes', async (req, res) => {
-    const snapshot = await menuService.createDish(req.body);
-    eventHub.broadcastMenu(menuPayload(snapshot));
-    res.status(201).json({ ok: true, categories: snapshot.categories, dishes: snapshot.dishes });
+  app.post('/api/menu/dishes', requireAdmin, async (req, res) => {
+    await runMenuMutation(res, () => menuService.createDish(req.body), 201);
   });
 
-  app.patch('/api/menu/dishes/:id', async (req, res) => {
-    const snapshot = await menuService.updateDish(req.params.id, req.body);
-    eventHub.broadcastMenu(menuPayload(snapshot));
-    res.json({ ok: true, categories: snapshot.categories, dishes: snapshot.dishes });
+  app.patch('/api/menu/dishes/:id', requireAdmin, async (req, res) => {
+    await runMenuMutation(res, () => menuService.updateDish(routeParam(req.params.id), req.body));
   });
 
-  app.delete('/api/menu/dishes/:id', async (req, res) => {
-    const snapshot = await menuService.deleteDish(req.params.id);
-    eventHub.broadcastMenu(menuPayload(snapshot));
-    res.json({ ok: true, categories: snapshot.categories, dishes: snapshot.dishes });
+  app.delete('/api/menu/dishes/:id', requireAdmin, async (req, res) => {
+    await runMenuMutation(res, () => menuService.deleteDish(routeParam(req.params.id)));
   });
 
-  app.post('/api/orders', async (req, res) => {
-    const result = await orderService.createOrder(req.body);
-    eventHub.broadcastOrders({ orders: result.orders, serverTime: nowIso() });
+  /* ---------------------------------------------------------------------- */
+  /* 订单                                                                    */
+  /* ---------------------------------------------------------------------- */
+
+  app.post('/api/orders', requireAnySession, async (req, res) => {
+    const scope = orderScope(res);
+    const result = await orderService.createOrder(req.body, scope);
+    const published = await publishOrders(scope);
     try {
       notify.orderCreated(result.order);
     } catch {
       logger.error('[通知] 新订单通知触发失败。');
     }
-    res.status(201).json({ ok: true, order: result.order, orders: result.orders });
+    res.status(201).json({
+      ok: true,
+      order: result.order,
+      orders: published.orders,
+      serverTime: published.serverTime
+    });
   });
 
-  app.post('/api/orders/:id/items', async (req, res) => {
-    const result = await orderService.addItems(req.params.id, req.body);
-    eventHub.broadcastOrders({ orders: result.orders, serverTime: nowIso() });
+  app.post('/api/orders/:id/items', requireAnySession, async (req, res) => {
+    const scope = orderScope(res);
+    const result = await orderService.addItems(routeParam(req.params.id), req.body, scope);
+    const published = await publishOrders(scope);
     try {
       notify.itemsAdded(result.order, result.incoming);
     } catch {
       logger.error('[通知] 加菜通知触发失败。');
     }
-    res.json({ ok: true, order: result.order, orders: result.orders });
+    res.json({
+      ok: true,
+      order: result.order,
+      orders: published.orders,
+      serverTime: published.serverTime
+    });
   });
 
-  app.patch('/api/orders/:id', async (req, res) => {
-    const result = await orderService.updateOrder(req.params.id, req.body);
-    eventHub.broadcastOrders({ orders: result.orders, serverTime: nowIso() });
+  app.patch('/api/orders/:id', requireAnySession, async (req, res) => {
+    const scope = orderScope(res);
+    const result = await orderService.updateOrder(routeParam(req.params.id), req.body, scope);
+    const published = await publishOrders(scope);
     try {
       if (result.action === 'accept') {
         notify.orderAccepted(result.order);
@@ -235,17 +599,47 @@ export function createApp(dependencies: AppDependencies): CreatedApp {
     } catch {
       logger.error(`[通知] 订单状态通知触发失败（${result.action}）。`);
     }
-    res.json({ ok: true, order: result.order, orders: result.orders });
+    res.json({
+      ok: true,
+      order: result.order,
+      orders: published.orders,
+      serverTime: published.serverTime
+    });
   });
 
-  app.delete('/api/orders/history', async (_req, res) => {
+  app.patch('/api/admin/orders/:id', requireAdmin, async (req, res) => {
+    const result = await orderService.updateOrder(routeParam(req.params.id), req.body, ADMIN_SCOPE);
+    const published = await publishOrders(ADMIN_SCOPE);
+    try {
+      if (result.action === 'accept') {
+        notify.orderAccepted(result.order);
+      } else if (result.action === 'start') {
+        notify.orderStarted(result.order);
+      } else if (result.action === 'finish') {
+        notify.orderFinished(result.order);
+      } else if (result.action === 'cancel') {
+        notify.orderCancelled(result.order, result.cancelledBy ?? 'chef');
+      }
+    } catch {
+      logger.error(`[通知] 订单状态通知触发失败（${result.action}）。`);
+    }
+    res.json({
+      ok: true,
+      order: result.order,
+      orders: published.orders,
+      serverTime: published.serverTime
+    });
+  });
+
+  app.delete('/api/orders/history', requireAdmin, async (_req, res) => {
     const orders = await orderService.clearHistory();
-    eventHub.broadcastOrders({ orders, serverTime: nowIso() });
-    res.json({ ok: true, orders });
+    const serverTime = nowIso();
+    eventHub.broadcastOrders({ orders, serverTime });
+    res.json({ ok: true, orders, serverTime });
   });
 
   app.get('/uploads/dishes/:filename', async (req, res) => {
-    const filename = req.params.filename;
+    const filename = routeParam(req.params.filename);
     if (!isValidDishImageFilename(filename)) {
       throw httpError(404, '图片不存在。', 'IMAGE_NOT_FOUND');
     }

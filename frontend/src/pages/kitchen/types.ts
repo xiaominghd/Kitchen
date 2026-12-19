@@ -1,6 +1,6 @@
 import type { AiStatusResponse, Category, Dish } from '../../types';
 
-export type KitchenTab = 'orders' | 'menu';
+export type KitchenTab = 'orders' | 'history' | 'menu' | 'access';
 
 /** 订单列表的更新来源：本地操作、SSE 推送或主动全量同步。 */
 export type OrdersSource = 'sse' | 'sync' | 'local';

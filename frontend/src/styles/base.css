@@ -31,9 +31,6 @@ body {
   font-size: var(--text-base);
   line-height: 1.6;
   background-color: var(--cream);
-  background-image:
-    radial-gradient(900px 460px at 100% -6%, rgba(217, 97, 56, 0.12), transparent 60%),
-    radial-gradient(800px 500px at -10% 40%, rgba(47, 74, 57, 0.08), transparent 65%);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
@@ -120,20 +117,11 @@ button:disabled {
 .theme-order {
   color: var(--ink);
   background-color: var(--cream);
-  background-image:
-    radial-gradient(900px 460px at 100% -6%, rgba(217, 97, 56, 0.12), transparent 60%),
-    radial-gradient(800px 500px at -10% 40%, rgba(47, 74, 57, 0.08), transparent 65%);
 }
 
 .theme-kitchen {
   color: var(--k-text);
   background-color: var(--k-bg);
-  background-image:
-    radial-gradient(70% 38% at 100% 0%, rgba(255, 122, 47, 0.13), transparent 65%),
-    radial-gradient(42% 30% at 0% 14%, rgba(243, 196, 107, 0.05), transparent 70%),
-    linear-gradient(rgba(255, 255, 255, 0.017) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.017) 1px, transparent 1px);
-  background-size: auto, auto, 32px 32px, 32px 32px;
   font-family: var(--font-sans);
   font-size: var(--text-md);
   line-height: 1.5;
@@ -234,13 +222,13 @@ h3 {
 }
 
 .btn-primary {
-  background: var(--orange);
+  background: var(--orange-action);
   color: #fff7ec;
   box-shadow: 0 12px 22px -14px rgba(179, 73, 37, 0.8);
 }
 
 .btn-primary:hover {
-  background: var(--orange-dark);
+  background: var(--orange-action-hover);
 }
 
 .btn-primary.is-danger {

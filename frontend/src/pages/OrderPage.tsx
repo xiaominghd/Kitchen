@@ -9,16 +9,24 @@ import { Link } from 'react-router-dom';
 import type {
   Dish,
   Order,
+  OrderIdentity,
+  OrderItemInput,
   ServeAfterMinutes,
   ServerConnectionState
 } from '../types';
 import { api, ApiError } from '../lib/api';
+import {
+  isStaleServerTime,
+  payloadServerTime,
+  serverTimeMs
+} from '../lib/freshness';
 import { useServerEvents } from '../hooks/useServerEvents';
 import '../styles/order.css';
 import DishCard from './order/DishCard';
 import DishDetail from './order/DishDetail';
 import CartSheet from './order/CartSheet';
-import { ActiveOrderCard, HistoryCard, MemoryCard } from './order/OrderRail';
+import { ActiveOrderCard } from './order/OrderRail';
+import InviteSheet from './order/InviteSheet';
 import {
   Celebration,
   ConfirmDialog,
@@ -38,10 +46,7 @@ import {
   estimateCartMinutes,
   getActiveOrder,
   getEmptyStateInfo,
-  getHistoryOrders,
-  getLastDoneOrder,
   menuSignature,
-  missingPreview,
   normalizeMenuPayload,
   orderSignature,
   prefersReducedMotion,
@@ -60,6 +65,237 @@ type OrderTransitionEffect =
   | { type: 'toast'; message: string; tone: ToastTone; duration?: number }
   | { type: 'celebrate'; order: Order };
 
+type SubmissionMode = 'new' | 'add';
+
+/** 一次“新下单”或“给活动订单加菜”的提交意图，用于响应丢失后的安全对账。 */
+interface SubmissionAttempt {
+  mode: SubmissionMode;
+  activeOrderId: string | null;
+  previousOrderIds: string[];
+  previousActiveQty: Record<string, number> | null;
+  items: OrderItemInput[];
+  note: string;
+  serveAfterMinutes: ServeAfterMinutes;
+}
+
+function itemQtyMap(
+  items: ReadonlyArray<{ id: string; qty: number }>
+): Record<string, number> {
+  const result: Record<string, number> = {};
+  for (const item of items) {
+    result[item.id] = (result[item.id] ?? 0) + item.qty;
+  }
+  return result;
+}
+
+function sameQtyMaps(
+  left: Record<string, number>,
+  right: Record<string, number>
+): boolean {
+  const leftKeys = Object.keys(left);
+  const rightKeys = Object.keys(right);
+  if (leftKeys.length !== rightKeys.length) return false;
+  return leftKeys.every((key) => left[key] === right[key]);
+}
+
+function buildSubmissionAttempt(
+  active: Order | null,
+  items: OrderItemInput[],
+  note: string,
+  serveAfterMinutes: ServeAfterMinutes,
+  orders: ReadonlyArray<Order>
+): SubmissionAttempt {
+  return {
+    mode: active ? 'add' : 'new',
+    activeOrderId: active?.id ?? null,
+    previousOrderIds: orders.map((order) => order.id),
+    previousActiveQty: active ? itemQtyMap(active.items) : null,
+    items,
+    note,
+    serveAfterMinutes
+  };
+}
+
+function resolveSubmissionAttempt(
+  attempt: SubmissionAttempt,
+  orders: ReadonlyArray<Order>
+): Order | null {
+  // 对账不能只看活动订单：响应丢失期间，正厨可能已经把这一单做完并放进历史。
+  // 新单按“之前不存在的订单 + 内容一致”认领；加菜按订单 id + 份数增量认领。
+  const candidates =
+    attempt.mode === 'new'
+      ? orders.filter((order) => !attempt.previousOrderIds.includes(order.id))
+      : orders.filter((order) => order.id === attempt.activeOrderId);
+
+  for (const order of candidates) {
+    const orderQty = itemQtyMap(order.items);
+    if (attempt.mode === 'new') {
+      if (
+        sameQtyMaps(orderQty, itemQtyMap(attempt.items)) &&
+        order.note === attempt.note &&
+        order.serveAfterMinutes === attempt.serveAfterMinutes
+      ) {
+        return order;
+      }
+      continue;
+    }
+
+    if (!attempt.previousActiveQty) continue;
+    const expected = { ...attempt.previousActiveQty };
+    for (const item of attempt.items) {
+      expected[item.id] = (expected[item.id] ?? 0) + item.qty;
+    }
+    if (sameQtyMaps(orderQty, expected)) return order;
+  }
+  return null;
+}
+
+function pendingMatchesCurrentCart(
+  pending: SubmissionAttempt,
+  current: SubmissionAttempt
+): boolean {
+  // 刷新后备注/开饭时间草稿会重置，而购物车会保留；因此只要求菜品份数一致。
+  // note/serve 仍保存在 pending 里，用于和服务端订单内容比对。
+  return sameQtyMaps(itemQtyMap(pending.items), itemQtyMap(current.items));
+}
+
+function isAmbiguousSubmissionError(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return true;
+  return (
+    error.status === 0 ||
+    error.status >= 500 ||
+    error.code === 'BAD_RESPONSE'
+  );
+}
+
+const PENDING_SUBMISSION_STORAGE_KEY = 'xld-order-pending-submission-v1';
+// 对账保护只覆盖弱网下的短暂不确定期；过期记录不能吞掉之后正常提交的新订单。
+const PENDING_SUBMISSION_TTL_MS = 15 * 60 * 1000;
+
+function isSubmissionAttempt(value: unknown): value is SubmissionAttempt {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const candidate = value as Record<string, unknown>;
+  if (candidate.mode !== 'new' && candidate.mode !== 'add') return false;
+  if (
+    candidate.activeOrderId !== null &&
+    typeof candidate.activeOrderId !== 'string'
+  ) {
+    return false;
+  }
+  if (
+    !Array.isArray(candidate.previousOrderIds) ||
+    !candidate.previousOrderIds.every((id) => typeof id === 'string')
+  ) {
+    return false;
+  }
+  if (!Array.isArray(candidate.items)) return false;
+  for (const item of candidate.items) {
+    if (typeof item !== 'object' || item === null) return false;
+    const typed = item as Record<string, unknown>;
+    if (typeof typed.id !== 'string') return false;
+    if (
+      typeof typed.qty !== 'number' ||
+      !Number.isInteger(typed.qty) ||
+      typed.qty < 1
+    ) {
+      return false;
+    }
+  }
+  if (typeof candidate.note !== 'string') return false;
+  if (
+    typeof candidate.serveAfterMinutes !== 'number' ||
+    ![0, 30, 60, 90, 120].includes(candidate.serveAfterMinutes)
+  ) {
+    return false;
+  }
+  if (candidate.previousActiveQty !== null) {
+    if (
+      typeof candidate.previousActiveQty !== 'object' ||
+      candidate.previousActiveQty === null ||
+      Array.isArray(candidate.previousActiveQty)
+    ) {
+      return false;
+    }
+    for (const [key, qty] of Object.entries(
+      candidate.previousActiveQty as Record<string, unknown>
+    )) {
+      if (
+        !key ||
+        typeof qty !== 'number' ||
+        !Number.isInteger(qty) ||
+        qty < 0
+      ) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+function loadPendingSubmission(): SubmissionAttempt | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(PENDING_SUBMISSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null) {
+      window.localStorage.removeItem(PENDING_SUBMISSION_STORAGE_KEY);
+      return null;
+    }
+    const wrapper = parsed as {
+      version?: unknown;
+      savedAt?: unknown;
+      attempt?: unknown;
+    };
+    const now = Date.now();
+    const savedAt =
+      typeof wrapper.savedAt === 'number' ? wrapper.savedAt : Number.NaN;
+    const expired =
+      !Number.isFinite(savedAt) ||
+      savedAt > now + 5 * 60 * 1000 ||
+      now - savedAt > PENDING_SUBMISSION_TTL_MS;
+    if (
+      wrapper.version !== 1 ||
+      expired ||
+      !isSubmissionAttempt(wrapper.attempt)
+    ) {
+      window.localStorage.removeItem(PENDING_SUBMISSION_STORAGE_KEY);
+      return null;
+    }
+    return wrapper.attempt;
+  } catch {
+    try {
+      window.localStorage.removeItem(PENDING_SUBMISSION_STORAGE_KEY);
+    } catch {
+      // localStorage 不可用时退化为纯内存对账。
+    }
+    return null;
+  }
+}
+
+function persistPendingSubmission(attempt: SubmissionAttempt): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      PENDING_SUBMISSION_STORAGE_KEY,
+      JSON.stringify({ version: 1, savedAt: Date.now(), attempt })
+    );
+  } catch {
+    // 存储失败时仍会保留内存态，下一次点击仍可阻止重复提交。
+  }
+}
+
+function clearPendingSubmissionStorage(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(PENDING_SUBMISSION_STORAGE_KEY);
+  } catch {
+    // 忽略无法清理本地存储的情况。
+  }
+}
+
 const EMPTY_FILTER: OrderFilter = {
   category: 'all',
   query: '',
@@ -75,7 +311,12 @@ const EMPTY_FILTER: OrderFilter = {
  *
  * 本地存储 key 保持旧值：xld-order-favorites、xld-order-cart。
  */
-export default function OrderPage() {
+export interface OrderPageProps {
+  identity: OrderIdentity;
+  onLogout: () => Promise<void> | void;
+}
+
+export default function OrderPage({ identity, onLogout }: OrderPageProps) {
   /* ---------------------------------------------------------------------- */
   /* State                                                                   */
   /* ---------------------------------------------------------------------- */
@@ -97,6 +338,7 @@ export default function OrderPage() {
   const [confirmRequest, setConfirmRequest] =
     useState<ConfirmRequest | null>(null);
   const [celebration, setCelebration] = useState<Order | null>(null);
+  const [inviteOpen, setInviteOpen] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
   const [highlight, setHighlight] = useState<{
     id: string;
@@ -124,8 +366,21 @@ export default function OrderPage() {
   const submittingRef = useRef(false);
   const actionBusyRef = useRef(false);
   const sheetIdentityRef = useRef<string | null>(null);
+  const latestOrdersServerTimeRef = useRef(0);
+  const latestMenuServerTimeRef = useRef(0);
+  const pendingSubmissionRef = useRef<SubmissionAttempt | null>(null);
+  const pendingLoadedRef = useRef(false);
+  const openCartOnBootRef = useRef(
+    typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('cart') === '1'
+  );
   const searchInputRef = useRef<HTMLInputElement>(null);
   const syncAllRef = useRef<() => Promise<void>>(async () => undefined);
+
+  if (!pendingLoadedRef.current) {
+    pendingLoadedRef.current = true;
+    pendingSubmissionRef.current = loadPendingSubmission();
+  }
 
   const booted = bootStatus === 'ready' && menu !== null;
 
@@ -204,7 +459,14 @@ export default function OrderPage() {
       }
       const qty = Math.max(1, Math.floor(Number(requested) || 1));
       const current = cartRef.current[dishId] || 0;
-      const room = Math.max(0, 9 - current);
+      const active = getActiveOrder(ordersRef.current);
+      const activeQty = active
+        ? active.items.reduce(
+            (total, item) => total + (item.id === dishId ? item.qty : 0),
+            0
+          )
+        : 0;
+      const room = Math.max(0, 9 - current - activeQty);
       const added = Math.min(qty, room);
       const total = current + added;
       if (added > 0) {
@@ -221,7 +483,12 @@ export default function OrderPage() {
 
   const applyMenuData = useCallback(
     (raw: unknown): { changed: boolean; removedFromCart: number } => {
+      const stamp = payloadServerTime(raw);
+      if (isStaleServerTime(latestMenuServerTimeRef.current, stamp)) {
+        return { changed: false, removedFromCart: 0 };
+      }
       const next = normalizeMenuPayload(raw);
+      if (Number.isFinite(stamp)) latestMenuServerTimeRef.current = stamp;
       const signature = menuSignature(next);
       if (menuRef.current && signature === menuSignatureRef.current) {
         return { changed: false, removedFromCart: 0 };
@@ -261,8 +528,14 @@ export default function OrderPage() {
   const applyOrdersData = useCallback(
     (
       nextOrders: ReadonlyArray<Order>,
-      options: { skipIfSame?: boolean } = {}
+      options: { skipIfSame?: boolean; serverTime?: string } = {}
     ) => {
+      const stamp = serverTimeMs(options.serverTime);
+      if (isStaleServerTime(latestOrdersServerTimeRef.current, stamp)) {
+        return;
+      }
+      if (Number.isFinite(stamp)) latestOrdersServerTimeRef.current = stamp;
+
       const next = sortOrders(nextOrders);
       const previous = ordersRef.current;
 
@@ -338,7 +611,10 @@ export default function OrderPage() {
     try {
       const data = await api.getState();
       if (data && Array.isArray(data.orders)) {
-        applyOrdersData(data.orders, { skipIfSame: true });
+        applyOrdersData(data.orders, {
+          skipIfSame: true,
+          serverTime: data.serverTime
+        });
         return true;
       }
       return false;
@@ -368,7 +644,10 @@ export default function OrderPage() {
       ]);
       applyMenuData(menuData);
       if (stateData && Array.isArray(stateData.orders)) {
-        applyOrdersData(stateData.orders, { skipIfSame: true });
+        applyOrdersData(stateData.orders, {
+          skipIfSame: true,
+          serverTime: stateData.serverTime
+        });
       }
     } catch {
       // 连接状态由 SSE Hook 与离线轮询继续管理。
@@ -407,6 +686,14 @@ export default function OrderPage() {
 
       const nextMenu = normalizeMenuPayload(menuData);
       const nextOrders = sortOrders(stateData.orders);
+      const menuStamp = serverTimeMs(menuData.serverTime);
+      if (Number.isFinite(menuStamp)) {
+        latestMenuServerTimeRef.current = menuStamp;
+      }
+      const ordersStamp = serverTimeMs(stateData.serverTime);
+      if (Number.isFinite(ordersStamp)) {
+        latestOrdersServerTimeRef.current = ordersStamp;
+      }
       menuRef.current = nextMenu;
       menuSignatureRef.current = menuSignature(nextMenu);
       ordersRef.current = nextOrders;
@@ -437,7 +724,10 @@ export default function OrderPage() {
   const connection = useServerEvents({
     enabled: booted,
     onOrders: (payload) => {
-      applyOrdersData(payload.orders, { skipIfSame: true });
+      applyOrdersData(payload.orders, {
+        skipIfSame: true,
+        serverTime: payload.serverTime
+      });
     },
     onMenu: (payload) => {
       const result = applyMenuData(payload);
@@ -498,8 +788,6 @@ export default function OrderPage() {
     : null;
 
   const activeOrder = useMemo(() => getActiveOrder(orders), [orders]);
-  const lastDoneOrder = useMemo(() => getLastDoneOrder(orders), [orders]);
-  const historyOrders = useMemo(() => getHistoryOrders(orders), [orders]);
 
   const filteredDishes = useMemo(() => {
     if (!menu) return [];
@@ -543,14 +831,12 @@ export default function OrderPage() {
     : '';
 
   const randomDisabled = !booted || filteredDishes.length === 0;
-  const hasRail = Boolean(
-    booted && (activeOrder || lastDoneOrder || historyOrders.length > 0)
-  );
+  const hasRail = Boolean(booted && activeOrder);
   const hasCart = booted && cartItemsCount > 0;
   const showCartSheet =
     sheetOpen && (cartItemsCount > 0 || submitting);
   const anyModal = Boolean(
-    selectedDish || showCartSheet || confirmRequest || celebration
+    selectedDish || showCartSheet || confirmRequest || celebration || inviteOpen
   );
 
   let displayConnection: ServerConnectionState = 'connecting';
@@ -578,9 +864,9 @@ export default function OrderPage() {
         : '正在连接小食堂服务';
 
   const menuSummary = !menu
-    ? '正在翻开菜单…'
+    ? '正在打开菜单…'
     : menu.dishes.length > 0
-      ? `${menu.dishes.length} 道菜 · ${menu.categories.length} 个分类，今天想吃什么？`
+      ? `${menu.dishes.length} 道菜 · ${menu.categories.length} 个分类`
       : `${menu.categories.length} 个分类，菜单还在准备中。`;
 
   const resultParts: string[] = [];
@@ -647,6 +933,22 @@ export default function OrderPage() {
       setSheetError('');
     }
   }, [cartLines.length, sheetOpen, submitting]);
+
+  useEffect(() => {
+    if (!booted || !openCartOnBootRef.current) return;
+    openCartOnBootRef.current = false;
+    if (cartItemsCount > 0) {
+      setSheetOpen(true);
+      pushToast('上次点的菜已经放进购物车，看看要不要调整。', 'info');
+    }
+    const url = new URL(window.location.href);
+    url.searchParams.delete('cart');
+    window.history.replaceState(
+      null,
+      '',
+      `${url.pathname}${url.search}${url.hash}`
+    );
+  }, [booted, cartItemsCount, pushToast]);
 
   useEffect(() => {
     if (!showCartSheet) {
@@ -954,6 +1256,34 @@ export default function OrderPage() {
     void refreshMenuManual();
   };
 
+  const completeSubmission = (mode: SubmissionMode, resolvedOrder?: Order) => {
+    pendingSubmissionRef.current = null;
+    clearPendingSubmissionStorage();
+    commitCart({});
+    setNote('');
+    setServeAfterMinutes(0);
+    setSheetError('');
+    setSheetOpen(false);
+    submittingRef.current = false;
+    setSubmitting(false);
+
+    let message: string;
+    if (resolvedOrder?.status === 'done') {
+      message = '这一单已经开饭啦，购物车已清空。';
+    } else if (resolvedOrder?.status === 'cancelled') {
+      message = '这一单已经取消啦，购物车已清空。';
+    } else {
+      message =
+        mode === 'add'
+          ? '加菜成功，大厨已经看到啦。'
+          : '订单已送到厨房，等大厨接单吧。';
+    }
+    pushToast(message, 'success');
+    if (mode === 'new') {
+      setOrderFocusSignal((value) => value + 1);
+    }
+  };
+
   /* ---------------------------------------------------------------------- */
   /* 交互：下单 / 加菜                                                       */
   /* ---------------------------------------------------------------------- */
@@ -973,6 +1303,66 @@ export default function OrderPage() {
 
     const active = getActiveOrder(ordersRef.current);
     const items = lines.map(({ dish, qty }) => ({ id: dish.id, qty }));
+    const submittedNote = note.trim();
+    const attempt = buildSubmissionAttempt(
+      active,
+      items,
+      submittedNote,
+      serveAfterMinutes,
+      ordersRef.current
+    );
+
+    // 上一次请求可能已在服务端成功，只是响应没回来。先对账；无法确认时
+    // 不让用户直接再点一次“加菜”，否则会把同一份菜重复加入活动订单。
+    if (pendingSubmissionRef.current) {
+      const pending = pendingSubmissionRef.current;
+      if (!pendingMatchesCurrentCart(pending, attempt)) {
+        pendingSubmissionRef.current = null;
+        clearPendingSubmissionStorage();
+      } else {
+        const immediate = resolveSubmissionAttempt(pending, ordersRef.current);
+        if (immediate) {
+          completeSubmission(pending.mode, immediate);
+          return;
+        }
+        submittingRef.current = true;
+        setSubmitting(true);
+        setSheetError('');
+        const synced = await syncOrdersSilently();
+        const resolved = resolveSubmissionAttempt(pending, ordersRef.current);
+        if (resolved) {
+          completeSubmission(pending.mode, resolved);
+          return;
+        }
+        submittingRef.current = false;
+        setSubmitting(false);
+        if (!synced) {
+          setSheetError('上一单的结果还没有确认，请检查网络后再试一次。');
+          return;
+        }
+        pendingSubmissionRef.current = null;
+        clearPendingSubmissionStorage();
+        setSheetError('刚才的提交没有生效，请再点一次提交。');
+        return;
+      }
+    }
+
+    // 活动订单已有的份数也算进“每道最多 9 份”，避免发出必然 400 的加菜请求。
+    if (active) {
+      for (const item of items) {
+        const activeQty = active.items.reduce(
+          (total, orderItem) => total + (orderItem.id === item.id ? orderItem.qty : 0),
+          0
+        );
+        if (activeQty + item.qty > 9) {
+          const dish = currentDishMap.get(item.id);
+          setSheetError(
+            `${dish?.name ?? '这道菜'} 每道最多点 9 份，当前这一单里已经有 ${activeQty} 份了。`
+          );
+          return;
+        }
+      }
+    }
 
     submittingRef.current = true;
     setSubmitting(true);
@@ -983,46 +1373,40 @@ export default function OrderPage() {
         ? await api.addOrderItems(active.id, { items })
         : await api.createOrder({
             items,
-            note: note.trim(),
+            note: submittedNote,
             serveAfterMinutes
           });
 
-      if (payload && Array.isArray(payload.orders)) {
-        applyOrdersData(payload.orders);
-      } else {
-        await syncOrdersSilently();
-      }
-
-      commitCart({});
-      setNote('');
-      setServeAfterMinutes(0);
-      setSheetError('');
-      setSheetOpen(false);
-      submittingRef.current = false;
-      setSubmitting(false);
-      pushToast(
-        active
-          ? '加菜成功，大厨已经看到啦。'
-          : '订单已送到厨房，等大厨接单吧。',
-        'success'
-      );
-      if (!active) {
-        setOrderFocusSignal((value) => value + 1);
-      }
+      applyOrdersData(payload.orders, { serverTime: payload.serverTime });
+      completeSubmission(attempt.mode, payload.order);
     } catch (error) {
       const code = error instanceof ApiError ? error.code : undefined;
+      const ambiguous = isAmbiguousSubmissionError(error);
+
+      let resolved = resolveSubmissionAttempt(attempt, ordersRef.current);
+      let synced = true;
+      if (!resolved) {
+        synced = await syncOrdersSilently();
+        resolved = resolveSubmissionAttempt(attempt, ordersRef.current);
+      }
+      if (resolved) {
+        completeSubmission(attempt.mode, resolved);
+        return;
+      }
+      if (ambiguous && !synced) {
+        pendingSubmissionRef.current = attempt;
+        persistPendingSubmission(attempt);
+      }
 
       if (code === 'ACTIVE_ORDER_EXISTS') {
-        await syncOrdersSilently();
         setSheetError('已经有一单在进行中，可以加到那一单里。');
       } else if (
         code === 'ORDER_NOT_ACTIVE' ||
         code === 'ORDER_NOT_FOUND'
       ) {
-        await syncOrdersSilently();
         setSheetError('这一单刚刚结束了，要重新下一单吗？');
       } else if (code === 'UNKNOWN_DISH') {
-        await Promise.all([syncOrdersSilently(), syncMenuSilently()]);
+        await syncMenuSilently();
         setSheetError('有菜品刚刚从菜单里移除了，请重新确认这一单。');
       } else {
         setSheetError(
@@ -1030,6 +1414,11 @@ export default function OrderPage() {
             ? error.message
             : '下单没有成功，再试一次吧。'
         );
+      }
+      if (ambiguous && !synced) {
+        // 提交结果无法确认时，立即给出“先确认、不要重复提交”的提示；
+        // 下一次点击还会先对账，而不是直接再加菜/新下单。
+        setSheetError('上一单的结果还没有确认，请检查网络后再试一次。');
       }
       submittingRef.current = false;
       setSubmitting(false);
@@ -1050,7 +1439,7 @@ export default function OrderPage() {
         by: 'customer'
       });
       if (payload && Array.isArray(payload.orders)) {
-        applyOrdersData(payload.orders);
+        applyOrdersData(payload.orders, { serverTime: payload.serverTime });
       } else {
         await syncOrdersSilently();
       }
@@ -1094,77 +1483,6 @@ export default function OrderPage() {
     );
   };
 
-  const requestReorder = (order: Order) => {
-    if (submittingRef.current) return;
-
-    const currentMenu = menuRef.current;
-    const nextCart: Record<string, number> = {};
-    const missing: string[] = [];
-    const items = Array.isArray(order.items) ? order.items : [];
-
-    for (const item of items) {
-      const dish =
-        currentMenu?.dishes.find((entry) => entry.id === item.id) || null;
-      if (!dish) {
-        missing.push(item.name || '一道菜');
-        continue;
-      }
-      nextCart[dish.id] = Math.min(
-        9,
-        Math.max(1, Math.floor(Number(item.qty) || 1))
-      );
-    }
-
-    if (Object.keys(nextCart).length === 0) {
-      pushToast('上次点的菜现在菜单里都没有了，换几道新的吧。', 'info');
-      return;
-    }
-
-    const applyReorder = () => {
-      commitCart(nextCart);
-      setSheetError('');
-      setSheetOpen(true);
-      const active = getActiveOrder(ordersRef.current);
-
-      if (missing.length > 0) {
-        pushToast(
-          `有 ${missing.length} 道菜已经不在菜单里了（${missingPreview(missing)}），已跳过。${
-            active
-              ? '其余已放进购物车，确认后会并进现在这一单。'
-              : '其余已经放进购物车。'
-          }`,
-          'heart',
-          5200
-        );
-      } else {
-        pushToast(
-          active
-            ? '已把上次的菜放进购物车，确认后会并进现在这一单。'
-            : '上次的菜已经放进购物车了。',
-          'heart'
-        );
-      }
-    };
-
-    if (Object.keys(cartRef.current).length > 0) {
-      setConfirmRequest((previous) =>
-        previous || {
-          title: '替换购物车里的菜？',
-          text: `「照旧来一份」会把购物车换成上次那桌的菜${
-            missing.length > 0 ? '，已经不在菜单里的菜会跳过' : ''
-          }。`,
-          okText: '替换并打开',
-          cancelText: '再想想',
-          onOk: applyReorder,
-          fallbackFocusSelector: '#menuTitle'
-        }
-      );
-      return;
-    }
-
-    applyReorder();
-  };
-
   const handleBrowseMenu = () => {
     const menuElement = document.getElementById('menu');
     if (!menuElement) return;
@@ -1192,7 +1510,6 @@ export default function OrderPage() {
             <a
               className="brand"
               href="/"
-              aria-label="小两口食堂 点餐首页"
               data-testid="brand-home-link"
             >
               <span className="brand-mark" aria-hidden="true">
@@ -1200,9 +1517,39 @@ export default function OrderPage() {
               </span>
               <span className="brand-copy">
                 <strong>小两口食堂</strong>
-                <small>一屋两人 · 三餐四季</small>
+                <small>
+                  {identity.tableName} · {identity.role === 'member' ? '长期码' : '临时码'}
+                </small>
               </span>
             </a>
+
+            <nav className="order-nav" aria-label="点餐导航">
+              {identity.role === 'member' ? (
+                <button
+                  className="order-nav-link"
+                  type="button"
+                  onClick={() => setInviteOpen(true)}
+                  data-testid="invite-button"
+                >
+                  邀请朋友
+                </button>
+              ) : null}
+              <Link
+                className="order-nav-link"
+                to="/history"
+                data-testid="history-link"
+              >
+                点过的菜
+              </Link>
+              <button
+                className="order-nav-link"
+                type="button"
+                onClick={() => void onLogout()}
+                data-testid="order-logout"
+              >
+                换一桌
+              </button>
+            </nav>
 
             <div className="masthead-side">
               <span
@@ -1270,27 +1617,14 @@ export default function OrderPage() {
                 data-testid="greeting"
               >
                 <div className="greeting-copy">
-                  <p className="eyebrow eyebrow-light">TODAY&apos;S TABLE</p>
                   <h1 id="greetingTitle">
-                    <span id="greetingWhen">{timeWord(now)}</span>，
-                    <br />
-                    想吃点什么？
+                    <span id="greetingWhen">{timeWord(now)}</span>，想吃点什么？
                   </h1>
                   <p className="greeting-text">
-                    不用端着，挑你馋的那几道。选好了，厨房就开火。
+                    {identity.role === 'guest'
+                      ? '访问码还有效，挑想吃的就行。'
+                      : '点好菜，厨房就开始做。'}
                   </p>
-                  <ul className="greeting-notes" aria-label="小食堂的规矩">
-                    <li>两个人的分量</li>
-                    <li>现点现做</li>
-                    <li>慢慢吃</li>
-                  </ul>
-                </div>
-                <div className="greeting-art" aria-hidden="true">
-                  <div className="plate">
-                    <span className="plate-emoji">🍲</span>
-                  </div>
-                  <span className="art-tag art-tag-one">好好吃饭</span>
-                  <span className="art-tag art-tag-two">♡</span>
                 </div>
               </section>
 
@@ -1305,17 +1639,6 @@ export default function OrderPage() {
                         onBrowse={handleBrowseMenu}
                       />
                     ) : null}
-                    {lastDoneOrder ? (
-                      <MemoryCard
-                        order={lastDoneOrder}
-                        activeOrder={activeOrder}
-                        onReorder={requestReorder}
-                      />
-                    ) : null}
-                    <HistoryCard
-                      orders={historyOrders}
-                      onReorder={requestReorder}
-                    />
                   </aside>
                 ) : null}
 
@@ -1326,7 +1649,6 @@ export default function OrderPage() {
                 >
                   <header className="menu-head">
                     <div>
-                      <p className="eyebrow">TODAY&apos;S MENU</p>
                       <h2 id="menuTitle" tabIndex={-1} data-testid="menu-title">
                         今日菜单
                       </h2>
@@ -1427,9 +1749,6 @@ export default function OrderPage() {
                           onClick={() => handleSelectCategory('all')}
                           data-testid="category-chip-all"
                         >
-                          <span className="cat-emoji" aria-hidden="true">
-                            ✨
-                          </span>
                           <span>全部</span>
                           <span className="cat-count">
                             {menu.dishes.length}
@@ -1541,15 +1860,13 @@ export default function OrderPage() {
 
         <footer className="site-footer">
           <div className="footer-inner">
-            <span className="footer-brand">
-              <span aria-hidden="true">♡</span> 小两口食堂 · 好好吃饭，慢慢生活
-            </span>
+            <span className="footer-brand">小两口食堂</span>
             <Link
               className="chef-link"
               to="/kitchen"
               data-testid="kitchen-link"
             >
-              大厨入口 <span aria-hidden="true">→</span>
+              后厨管理 <span aria-hidden="true">→</span>
             </Link>
           </div>
         </footer>
@@ -1572,8 +1889,8 @@ export default function OrderPage() {
                 onClick={handleOpenSheet}
                 aria-label={
                   activeOrder
-                    ? `把这 ${cartItemsCount} 份菜加到订单 #${activeOrder.number}`
-                    : `确认这一单，共 ${cartItemsCount} 份`
+                    ? `加到这一单，共 ${cartItemsCount} 份，并入订单 #${activeOrder.number}`
+                    : `去确认，共 ${cartItemsCount} 份`
                 }
                 data-testid="cart-bar-open-button"
               >
@@ -1621,6 +1938,10 @@ export default function OrderPage() {
             request={confirmRequest}
             onClose={() => setConfirmRequest(null)}
           />
+        ) : null}
+
+        {inviteOpen ? (
+          <InviteSheet onClose={() => setInviteOpen(false)} />
         ) : null}
 
         {celebration ? (

@@ -9,13 +9,15 @@
 		X-Frame-Options "SAMEORIGIN"
 	}
 
-	handle /api/* {
+	@api path /api /api/*
+	handle @api {
 		reverse_proxy api:3000 {
 			flush_interval -1
 		}
 	}
 
-	handle /uploads/* {
+	@uploads path /uploads /uploads/*
+	handle @uploads {
 		reverse_proxy api:3000
 	}
 

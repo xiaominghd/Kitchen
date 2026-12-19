@@ -30,6 +30,7 @@ services:
       AI_CONFIG_FILE: /app/config/ai.json
       LEGACY_DATA_DIR: /legacy-data
       TRUST_PROXY: "1"
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
     volumes:
       - ${CONFIG_DIR:-./config}:/app/config:ro
       - ${LEGACY_DATA_DIR:-./data}:/legacy-data:ro

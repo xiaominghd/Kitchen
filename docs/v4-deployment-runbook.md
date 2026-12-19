@@ -1,7 +1,7 @@
 # 小两口食堂 v4 · 部署与运维手册
 
 更新日期：2026-12-19  
-适用版本：v4.0.0
+适用版本：v4.0.1
 
 ## 1. 当前生产状态
 
@@ -11,7 +11,7 @@
 | 部署目录 | `/opt/xiaoliangkou-v4` |
 | Compose 项目 | `xiaoliangkou-v4` |
 | 公网入口 | `http://39.96.217.54:8787`（安全组已放行 TCP 8787） |
-| 镜像 | `xiaoliangkou-api:v4.0.0`（149MB）、`xiaoliangkou-web:v4.0.0`（67MB） |
+| 镜像 | `xiaoliangkou-api:v4.0.1`、`xiaoliangkou-web:v4.0.1`（旧 `v4.0.0` 保留用于回滚） |
 | 数据库 | `postgres:16-alpine`；volume `xiaoliangkou-v4_pgdata` |
 | 图片 | volume `xiaoliangkou-v4_uploads` |
 | 配置目录 | `/opt/xiaoliangkou-v4/config/`，文件权限 600、属主 UID/GID 1000（容器内 node 用户可读） |
@@ -97,8 +97,14 @@ docker compose logs api --tail 30
 ```
 
 4. 上线后检查 `/api/health`、`/`、`/kitchen`、`/test`。
-5. **不要**运行 `docker compose down -v`：它会删除数据库和图片 volume。
-6. 当前生产服务器未安装 git；源码通过 Workbench 上传后解包，或先安装 git 再改为拉取仓库。仓库内容变化不会自动同步到服务器。
+5. **访问码版本上线后的首次设置**：
+   - 数据库会在 API 启动时自动升级到 schema v2：新增点餐的地方、访问码、会话表，旧订单全部归入 `home`（小两口食堂）。
+   - 部署前可在 `.env` 增加 `ADMIN_PASSWORD=...`（至少 6 位）作为后厨初始管理密码，或部署后先打开 `/kitchen` 在页面上设置。已存在管理密码时 `ADMIN_PASSWORD` 不会覆盖。
+   - 进入管理端 →“访问码”先创建长期码（可再新建其他点餐的地方），把码发给要使用的人；否则 `/` 只会显示入口页，任何人都不能点餐。
+   - 如果部署前就把 `.env` 里的 `ADMIN_PASSWORD` 设为某个值，建议失窃风险高时尽快改成新的随机密码（目前没有页面内“改密码”功能，需要删除 `app_meta.admin_auth` 后再设置）。
+   - 访问码版本升级后的数据库已是 schema v2；如果只回滚镜像而不恢复数据库，旧版镜像不认识多桌访问码/活动单，建议回滚时使用升级前的数据库备份。
+6. **不要**运行 `docker compose down -v`：它会删除数据库和图片 volume。
+7. 当前生产服务器未安装 git；源码通过 Workbench 上传后解包，或先安装 git 再改为拉取仓库。仓库内容变化不会自动同步到服务器。
 
 ## 6. 备份
 

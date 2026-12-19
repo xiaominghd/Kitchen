@@ -1,0 +1,216 @@
+import { useRef, useState } from 'react';
+import { api } from '../../lib/api';
+import type { Order } from '../../types';
+import { HISTORY_LIMIT, isActiveStatus } from './constants';
+import {
+  describeError,
+  formatDateTime,
+  isMissingOrConflictError,
+  sortOrders
+} from './format';
+import type { ConfirmOptions, OrdersSource, ToastType } from './types';
+
+export interface HistoryPanelProps {
+  orders: Order[];
+  hidden?: boolean;
+  onOrdersApplied: (
+    orders: Order[],
+    source: OrdersSource,
+    serverTime?: string
+  ) => void;
+  onSyncOrders: () => Promise<boolean>;
+  onSyncAll: () => Promise<boolean>;
+  askConfirm: (options: ConfirmOptions) => Promise<boolean>;
+  pushToast: (message: string, type?: ToastType) => void;
+}
+
+/** 后厨记录：从接单主屏挪到独立标签页，接单时只看见现在的这一单 / 几单。 */
+export function HistoryPanel({
+  orders,
+  hidden = false,
+  onOrdersApplied,
+  onSyncOrders,
+  onSyncAll,
+  askConfirm,
+  pushToast
+}: HistoryPanelProps) {
+  const ordersRef = useRef(orders);
+  ordersRef.current = orders;
+
+  const historyBusyRef = useRef(false);
+  const refreshingRef = useRef(false);
+  const [historyBusy, setHistoryBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const anyBusy = historyBusy || refreshing;
+  const historyOrders = sortOrders(
+    orders.filter((order) => !isActiveStatus(order.status))
+  );
+  const shownHistory = historyOrders.slice(0, HISTORY_LIMIT);
+
+  let historySummary: string;
+  if (historyOrders.length === 0) {
+    historySummary = '还没有历史记录。';
+  } else if (historyOrders.length > HISTORY_LIMIT) {
+    historySummary = `共 ${historyOrders.length} 单，显示最近 ${HISTORY_LIMIT} 单。`;
+  } else {
+    historySummary = `共 ${historyOrders.length} 单。`;
+  }
+
+  const askClearHistory = async () => {
+    if (historyBusyRef.current || refreshingRef.current) return;
+
+    const historyCount = ordersRef.current.filter(
+      (order) => !isActiveStatus(order.status)
+    ).length;
+    if (historyCount === 0) {
+      pushToast('还没有历史记录可以清空。', 'info');
+      return;
+    }
+
+    const confirmed = await askConfirm({
+      title: '清空厨房记录？',
+      text: '只会清掉已经开饭和已取消的历史订单，正在进行的订单不受影响。',
+      okText: '清空记录',
+      cancelText: '再想想',
+      danger: true
+    });
+    if (!confirmed) return;
+    if (historyBusyRef.current) return;
+
+    historyBusyRef.current = true;
+    setHistoryBusy(true);
+    try {
+      const result = await api.clearOrderHistory();
+      if (Array.isArray(result?.orders)) {
+        onOrdersApplied(result.orders, 'local', result.serverTime);
+      }
+      pushToast('历史记录已经清空。', 'success');
+    } catch (error) {
+      pushToast(describeError(error, '清空失败，请再试一次。'), 'error');
+      if (isMissingOrConflictError(error)) {
+        void onSyncOrders();
+      }
+    } finally {
+      historyBusyRef.current = false;
+      setHistoryBusy(false);
+    }
+  };
+
+  const handleRefresh = async () => {
+    if (historyBusyRef.current || refreshingRef.current) return;
+    refreshingRef.current = true;
+    setRefreshing(true);
+    const ok = await onSyncAll();
+    refreshingRef.current = false;
+    setRefreshing(false);
+    pushToast(
+      ok ? '已刷新到最新状态。' : '刷新失败，请检查后厨服务。',
+      ok ? 'success' : 'error'
+    );
+  };
+
+  return (
+    <section
+      id="panelHistory"
+      className="k-panel"
+      role="tabpanel"
+      aria-labelledby="tabHistory"
+      hidden={hidden}
+      data-testid="history-panel"
+    >
+      <div className="k-panel-inner">
+        <section className="k-block" aria-labelledby="historyTitle">
+          <div className="k-block-head">
+            <div>
+              <h2 id="historyTitle">厨房记录</h2>
+              <p>{historySummary}</p>
+            </div>
+            <div className="k-history-head-actions">
+              <button
+                className="k-btn k-btn-quiet k-btn-sm"
+                type="button"
+                onClick={() => void handleRefresh()}
+                disabled={anyBusy}
+              >
+                {refreshing ? '刷新中…' : '刷新'}
+              </button>
+              <button
+                className="k-text-btn k-text-btn-danger"
+                type="button"
+                onClick={() => void askClearHistory()}
+                data-action="clear-history"
+                data-testid="clear-history"
+                disabled={anyBusy || historyOrders.length === 0}
+              >
+                {historyBusy ? '清空中…' : '清空记录'}
+              </button>
+            </div>
+          </div>
+
+          <div className="k-history" data-testid="order-history-list">
+            {shownHistory.length > 0 ? (
+              shownHistory.map((order) => {
+                const isDone = order.status === 'done';
+                const when =
+                  order.doneAt ||
+                  order.cancelledAt ||
+                  order.updatedAt ||
+                  order.createdAt;
+                const itemsSummary = (Array.isArray(order.items)
+                  ? order.items
+                  : []
+                )
+                  .map(
+                    (item) =>
+                      `${item.name}${Number(item.qty) > 1 ? `×${Number(item.qty)}` : ''}`
+                  )
+                  .join('、');
+
+                const extraParts: string[] = [];
+                if (order.tableName) extraParts.push(order.tableName);
+                if (order.status === 'cancelled') {
+                  if (order.cancelledBy === 'chef') extraParts.push('后厨取消');
+                  else if (order.cancelledBy === 'customer') {
+                    extraParts.push('点餐方取消');
+                  }
+                  if (order.cancelReason) extraParts.push(order.cancelReason);
+                }
+
+                return (
+                  <div
+                    className="k-history-row"
+                    key={order.id}
+                    data-testid={`history-row-${order.id}`}
+                  >
+                    <span
+                      className={`k-status k-status--${isDone ? 'done' : 'cancelled'}`}
+                    >
+                      {isDone ? '已开饭' : '已取消'}
+                    </span>
+                    <div className="k-history-main">
+                      <div className="k-history-title">
+                        {itemsSummary || '（没有菜品记录）'}
+                      </div>
+                      <div className="k-history-meta">
+                        {formatDateTime(when)}
+                        {extraParts.length > 0
+                          ? ` · ${extraParts.join(' · ')}`
+                          : ''}
+                      </div>
+                    </div>
+                    <span className="k-history-number">#{order.number}</span>
+                  </div>
+                );
+              })
+            ) : (
+              <div className="k-history-empty">
+                已经开饭或取消的订单会记在这里。
+              </div>
+            )}
+          </div>
+        </section>
+      </div>
+    </section>
+  );
+}

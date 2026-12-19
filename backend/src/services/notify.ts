@@ -33,14 +33,18 @@ function normalizeApiUrl(value: unknown): string {
 
 function loadConfig(configPath: string, logger: Logger): NotifyConfig {
   let raw: Record<string, unknown> = {};
+  let present = false;
   try {
     const parsed: unknown = JSON.parse(fs.readFileSync(configPath, 'utf8'));
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
       raw = parsed as Record<string, unknown>;
+      present = true;
+    } else {
+      logger.error('[通知] 配置文件格式不正确，PushPlus 将按未启用处理。');
     }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-      logger.error('[通知] 配置文件读取失败，PushPlus 将使用无 token 配置继续运行。');
+      logger.error('[通知] 配置文件读取失败，PushPlus 将按未启用处理。');
     }
   }
 
@@ -54,7 +58,7 @@ function loadConfig(configPath: string, logger: Logger): NotifyConfig {
   const customerToken = typeof tokenSource.customer === 'string' ? tokenSource.customer.trim() : '';
 
   return {
-    enabled: pushplus.enabled !== false,
+    enabled: present && pushplus.enabled !== false,
     apiUrl: normalizeApiUrl(pushplus.apiUrl),
     tokens: { kitchen: kitchenToken, customer: customerToken },
     publicBaseUrl:
@@ -99,8 +103,12 @@ function itemLines(items: OrderItem[]): string {
     .join('\n');
 }
 
+function tableSuffix(order: Order): string {
+  return order.tableName ? ` · ${order.tableName}` : '';
+}
+
 function noteSection(order: Order): string {
-  return order.note ? `\n\n**她的话：** ${escapeMarkdown(order.note)}` : '';
+  return order.note ? `\n\n**备注：** ${escapeMarkdown(order.note)}` : '';
 }
 
 export class Notifier {
@@ -189,7 +197,7 @@ export class Notifier {
       `[打开厨房接单](${this.appLink('/kitchen')})`
     ].join('\n');
 
-    this.enqueue('kitchen', `🍚 新订单 #${order.number}`, content);
+    this.enqueue('kitchen', `🍚 新订单 #${order.number}${tableSuffix(order)}`, content);
   }
 
   itemsAdded(order: Order, addedItems: OrderItem[]): void {
@@ -206,7 +214,7 @@ export class Notifier {
       `[打开厨房看看](${this.appLink('/kitchen')})`
     ].join('\n');
 
-    this.enqueue('kitchen', `🍽️ 她又加菜啦 #${order.number}`, content);
+    this.enqueue('kitchen', `🍽️ 加菜啦 #${order.number}${tableSuffix(order)}`, content);
   }
 
   orderAccepted(order: Order): void {
@@ -262,8 +270,8 @@ export class Notifier {
 
     this.enqueue(
       'kitchen',
-      `🙋 她取消了订单 #${order.number}`,
-      `订单 #${order.number} 已经被她取消，这一单不用做啦。`
+      `🙋 点餐方取消了订单 #${order.number}${tableSuffix(order)}`,
+      `订单 #${order.number} 已经被点餐方取消，这一单不用做啦。`
     );
   }
 

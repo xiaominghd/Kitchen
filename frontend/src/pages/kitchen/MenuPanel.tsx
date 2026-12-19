@@ -10,7 +10,7 @@ import type { ConfirmOptions, ToastType } from './types';
 export interface MenuPanelProps {
   menu: MenuSnapshot;
   hidden?: boolean;
-  onMenuApplied: (menu: MenuSnapshot) => void;
+  onMenuApplied: (menu: MenuSnapshot, serverTime?: string) => void;
   onSyncMenu: () => void;
   askConfirm: (options: ConfirmOptions) => Promise<boolean>;
   pushToast: (message: string, type?: ToastType) => void;
@@ -141,7 +141,7 @@ export function MenuPanel({
     setBusyId(key);
     try {
       const result = await api.deleteDish(dish.id);
-      onMenuApplied(result);
+      onMenuApplied(result, result.serverTime);
       setNotice('');
       pushToast(`已删除：${dish.name}`, 'success');
     } catch (error) {
@@ -179,7 +179,7 @@ export function MenuPanel({
     setBusyId(key);
     try {
       const result = await api.deleteCategory(category.id);
-      onMenuApplied(result);
+      onMenuApplied(result, result.serverTime);
       setNotice('');
       pushToast(`已删除分类：${category.name}`, 'success');
     } catch (error) {

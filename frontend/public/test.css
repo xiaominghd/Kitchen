@@ -7,14 +7,14 @@
   --show-paper: #fffdf8;
   --show-ink: #25211d;
   --show-ink-soft: #5f5146;
-  --show-muted: #887767;
-  --show-faint: #ad9d8d;
+  --show-muted: #756858;
+  --show-faint: #77695a;
   --show-line: #eadccc;
   --show-line-strong: #dfcdb9;
   --show-green: #1d2b20;
   --show-green-2: #293b2c;
   --show-orange: #e7633c;
-  --show-orange-dark: #c64f2d;
+  --show-orange-dark: #b04626;
   --show-orange-soft: #ffe8dd;
   --show-gold: #f1ca91;
   --show-serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", serif;
@@ -24,13 +24,13 @@
   --d-bg: #fbf4e7;
   --d-paper: #fffdf8;
   --d-ink: #2c2621;
-  --d-muted: #948271;
-  --d-faint: #b5a493;
+  --d-muted: #756657;
+  --d-faint: #77695a;
   --d-line: #ecdccb;
   --d-line-strong: #dfcdbb;
   --d-green: #293a2b;
   --d-orange: #e7633c;
-  --d-orange-dark: #bd4a2a;
+  --d-orange-dark: #a63f1c;
   --d-orange-soft: #ffe8dd;
   --dk-bg: #121416;
   --dk-panel: #1d2022;
@@ -196,7 +196,7 @@ figure {
 
 .show-brand-copy small {
   margin-top: 3px;
-  color: rgba(255, 246, 232, 0.45);
+  color: rgba(255, 246, 232, 0.68);
   font-size: 9px;
   font-weight: 500;
   letter-spacing: 0.16em;
@@ -383,7 +383,7 @@ figure {
 .show-lead {
   max-width: 500px;
   margin: 22px 0 0;
-  color: rgba(255, 246, 232, 0.73);
+  color: rgba(255, 246, 232, 0.9);
   font-size: 15px;
   line-height: 1.85;
 }
@@ -829,7 +829,7 @@ figure {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: #688b68;
+  color: #4f6b50;
   font-size: 8px;
   font-weight: 700;
   white-space: nowrap;
@@ -1125,7 +1125,7 @@ figure {
   padding: 8px 9px;
   border: 0;
   border-radius: 12px;
-  background: var(--d-orange);
+  background: var(--d-orange-dark);
   color: #fff9f0;
   font-size: 9.5px;
   font-weight: 800;
@@ -1134,7 +1134,7 @@ figure {
 }
 
 .d-send:hover {
-  background: #d95531;
+  background: #8d3419;
 }
 
 .d-send:disabled {
@@ -1305,7 +1305,7 @@ figure {
 .d-active-note strong {
   display: block;
   margin-bottom: 2px;
-  color: #ae7d4f;
+  color: #7d5730;
   font-size: 7.5px;
   letter-spacing: 0.05em;
 }
@@ -1753,7 +1753,7 @@ figure {
   padding: 10px 12px;
   border: 0;
   border-radius: 11px;
-  background: var(--show-orange);
+  background: var(--d-orange-dark);
   color: #fff9ef;
   font-size: 10.5px;
   font-weight: 800;
@@ -1763,7 +1763,7 @@ figure {
 }
 
 .dk-action:hover {
-  background: #d95531;
+  background: #8d3419;
   transform: translateY(-1px);
 }
 
@@ -2039,7 +2039,7 @@ figure {
 
 .show-footer .show-footer-note {
   margin-top: 4px;
-  color: rgba(255, 246, 232, 0.34);
+  color: rgba(255, 246, 232, 0.7);
   font-size: 10.5px;
 }
 

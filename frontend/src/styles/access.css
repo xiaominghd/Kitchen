@@ -1,0 +1,268 @@
+/* 入口、后厨登录与通用表单。整体走朴素的纸张 / 墨绿色，不用大标题和装饰标签。 */
+
+.entry-page {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 28px 18px;
+  background: #f4ecdd;
+  color: var(--ink);
+}
+
+.entry-card {
+  width: min(460px, 100%);
+  padding: clamp(24px, 5vw, 36px);
+  border: 1px solid #e2d4bf;
+  border-radius: 14px;
+  background: #fffdf8;
+  box-shadow: 0 18px 40px -32px rgba(60, 44, 24, 0.55);
+}
+
+.entry-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 24px;
+}
+
+.entry-brand-mark {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 11px;
+  background: var(--orange);
+  color: #fff6e8;
+}
+
+.entry-brand-mark svg {
+  width: 30px;
+  height: 30px;
+}
+
+.entry-brand div {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+
+.entry-brand strong {
+  font-family: var(--serif);
+  font-size: 18px;
+  letter-spacing: 0.04em;
+  color: var(--green);
+}
+
+.entry-brand span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.entry-card h1 {
+  margin-bottom: 10px;
+  font-family: var(--serif);
+  font-size: clamp(26px, 5vw, 32px);
+  line-height: 1.25;
+  color: var(--green);
+}
+
+.entry-lead {
+  margin-bottom: 22px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.8;
+}
+
+.entry-status {
+  margin: 18px 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.entry-status.is-error {
+  color: #9c3f20;
+}
+
+.entry-status .entry-btn {
+  margin-top: 12px;
+}
+
+.entry-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.entry-tables {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.entry-table {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fbf6ec;
+  color: var(--ink-2);
+  text-align: left;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.entry-table:hover {
+  border-color: var(--line-strong);
+}
+
+.entry-table.is-active {
+  border-color: var(--green-3);
+  background: var(--green-soft);
+  color: var(--green);
+  font-weight: 600;
+}
+
+.entry-table-emoji {
+  font-size: 20px;
+  line-height: 1;
+}
+
+.entry-table-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.entry-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 4px;
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.entry-label span {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.entry-input {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: #fffdf9;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 18px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.entry-input::placeholder {
+  color: #b6a996;
+  letter-spacing: 0.08em;
+}
+
+.entry-input-password {
+  font-family: var(--font-sans);
+  font-size: 15px;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.entry-hint {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.entry-error {
+  margin-top: 4px;
+  color: #9c3f20;
+  font-size: 13px;
+}
+
+.entry-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 46px;
+  padding: 10px 18px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 600;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.entry-btn-primary {
+  margin-top: 8px;
+  background: var(--green);
+  color: #f7efdf;
+}
+
+.entry-btn-primary:hover {
+  background: #1a2c21;
+}
+
+.entry-btn-ghost {
+  background: transparent;
+  border-color: var(--line-strong);
+  color: var(--green);
+}
+
+.entry-btn:disabled {
+  opacity: 0.55;
+}
+
+.entry-form + .entry-btn {
+  margin-top: 10px;
+}
+
+.entry-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-top: 26px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.entry-footer a {
+  color: var(--green);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.entry-splash {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  text-align: center;
+}
+
+.entry-splash .entry-brand-mark {
+  margin: 0 auto;
+}
+
+.entry-splash h1 {
+  margin: 0;
+}
+
+@media (max-width: 380px) {
+  .entry-tables {
+    grid-template-columns: 1fr;
+  }
+}

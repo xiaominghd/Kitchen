@@ -23,8 +23,10 @@ backend/
       event-hub.ts            SSE 连接与广播
       notify.ts               PushPlus 通知队列
       ai.ts                   DeepSeek 菜品资料生成
-      rate-limit.ts           AI 进程内限流
+      access.ts               点餐的地方、访问码、会话和管理密码
+      rate-limit.ts           AI / 登录 / 访问码 / 临时码的进程内限流
       legacy-migration.ts     旧 menu.json / orders.json 迁移逻辑
+    validation.ts             文本、ID、严格数字校验
     scripts/
       migrate-legacy.ts       迁移 CLI
   tests/
@@ -59,6 +61,7 @@ npm start
 | `LEGACY_DATA_DIR` | 有 `/legacy-data` 时用它，否则 `../data` | 仅供迁移 CLI |
 | `TRUST_PROXY` | `1` | 可选。部署在 Caddy 后默认信任一层代理，以便按真实客户端 IP 做 AI 限流；设为 `0` 可关闭 |
 | `PUBLIC_BASE_URL` | 无 | 可选。旧通知配置没有 `publicBaseUrl` 时的回退值 |
+| `ADMIN_PASSWORD` | 无 | 可选。后厨管理密码初始值（至少 6 位）；只在数据库还没有管理密码时写入，之后不会覆盖 |
 
 配置文件默认按 `config/<name>` 查找；本地从 `backend/` 启动时，如果后端目录没有配置，会回退到仓库根目录的 `config/`。Docker 中默认 `cwd=/app`，即 `/app/config/`。
 
@@ -96,9 +99,11 @@ API Key 只从服务器配置文件读取，不返回浏览器、不写入日志
 服务启动时自动执行幂等 schema 迁移（`CREATE ... IF NOT EXISTS`），并用事务级 advisory lock 避免重复并发建表：
 
 - `categories`、`dishes`、`orders`、`order_items`、`app_meta`
+- 访问控制表：`dining_tables`（点餐的地方）、`access_codes`（长期码/临时码）、`order_sessions`（点餐会话）、`admin_sessions`（后厨会话）；默认创建一个 `home` / “小两口食堂”
 - 分类名 1–16 字；菜名 1–30 字；旧描述/标签/难度/分钟/颜色校验保留
 - 菜品新字段：`image`（null 或 `/uploads/dishes/...`）、`ingredients` jsonb、`calories` 整数 0–5000 或 null、`steps` jsonb
-- `orders` 使用 `active_slot` 生成列 + 唯一约束 `orders_one_active_unique`，同一时刻只允许一个 `pending/accepted/cooking` 订单
+- `orders` 新增 `table_id`（迁移时旧订单全部归入 `home`）；`active_slot` 生成列 + 唯一索引 `orders_one_active_table_unique`，**每个地方**同一时刻允许一个 `pending/accepted/cooking` 订单
+- 升级时会删除旧约束 `orders_one_active_unique` 并创建按 `table_id` 的新唯一索引；迁移可重复执行
 - 订单号来自 PostgreSQL 序列 `order_number_seq`；全新数据库从 1001 开始
 - `order_items` 保存下单时快照，`dish_id` 不设外键，删除菜品不丢历史
 - 历史最多保留 400 条已完成/已取消订单；创建/加菜/状态变更时清理旧历史，活动单永不清理
@@ -128,42 +133,68 @@ npm run migrate:legacy
 
 统一错误格式：`{ "ok": false, "error": "中文提示", "code": "稳定错误码" }`。旧系统的错误码和文案保留。
 
+所有菜单/订单读接口、写接口和 SSE 数据都带 `serverTime`。前端用它丢弃乱序到达的旧数据；前端 API 层还会校验 2xx 响应中的 `ok`、菜单数组、订单/订单数组和 `serverTime`，缺字段按 `BAD_RESPONSE` 处理。
+
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/health` | `{ok, serverTime, db:{status}}`；数据库不可用时返回 503 |
-| GET | `/api/state` | `{ok, orders, serverTime}` |
-| GET | `/api/menu` | `{ok, categories, dishes}` |
-| POST | `/api/menu/categories` | 新建分类，返回 201 + 完整菜单 |
-| PATCH | `/api/menu/categories/:id` | 修改分类 |
+| GET | `/api/health` | 公开。`{ok, serverTime, db:{status}}`；数据库不可用时返回 503 |
+| GET | `/api/entry/tables` | 公开。入口页使用的点餐地方列表（只含 id/name/emoji/position） |
+| GET | `/api/auth/session` | 公开。当前浏览器的点餐会话、后厨会话状态和管理密码是否已配置 |
+| POST | `/api/auth/redeem` | 公开 + 限流。`{tableId, code}` 兑换长期码/临时码，写入 HttpOnly 点餐 Cookie |
+| POST | `/api/auth/admin/setup` | 公开 + 限流。首次设置后厨管理密码并登录；已设置则 409 |
+| POST | `/api/auth/admin/login` | 公开 + 限流。管理密码登录，写入 HttpOnly 后厨 Cookie |
+| POST | `/api/auth/logout` | `{scope: "order" \| "admin" \| "all"}` |
+| GET | `/api/access/overview` | 后厨。地方、访问码、临时码默认时长 |
+| POST/PATCH/DELETE | `/api/access/tables[/:id]` | 后厨。新增/改名/删除点餐的地方（有订单不能删，至少保留一个） |
+| PATCH | `/api/access/settings` | 后厨。修改临时码默认时长（1–720 小时） |
+| POST/DELETE | `/api/access/codes[/:id]` | 后厨。新增长期码/临时码，撤销访问码（会话立即失效） |
+| GET/POST/DELETE | `/api/my/codes[/:id]` | 长期码持有人。查看/派出/撤销本桌临时码；临时码持有人 403 |
+| GET | `/api/state` | 点餐会话按自己的地方过滤，管理端看到全部；响应带桌面 `tableId` |
+| GET | `/api/admin/state` | 后厨。全部订单 |
+| GET | `/api/menu` | 已登录的点餐会话或后厨会话；`{ok, categories, dishes, serverTime}` |
+| POST | `/api/menu/categories` | 新建分类，返回 201 + 完整菜单（含 `serverTime`） |
+| PATCH | `/api/menu/categories/:id` | 修改分类，返回完整菜单（含 `serverTime`） |
 | DELETE | `/api/menu/categories/:id` | 删除空分类；使用中/最后一个分类返回 409 |
 | POST | `/api/menu/dishes` | 新建菜品，返回 201 + 完整菜单；支持 `imageData` |
 | PATCH | `/api/menu/dishes/:id` | 修改菜品；支持 `imageData` / `removeImage` |
 | DELETE | `/api/menu/dishes/:id` | 删除菜品并清理图片 |
-| POST | `/api/orders` | 创建订单；返回 201 + `{order, orders}` |
+| POST | `/api/orders` | 创建订单；返回 201 + `{order, orders, serverTime}` |
 | POST | `/api/orders/:id/items` | 加菜、合并同菜数量 |
-| PATCH | `/api/orders/:id` | `accept` / `start` / `finish` / `cancel` |
-| DELETE | `/api/orders/history` | 清空历史，保留活动单 |
-| GET | `/api/events` | SSE：连接后立即推送 `orders`、`menu`，之后广播变更 |
-| GET | `/api/notify/status` | PushPlus 启用/角色配置状态，不返回 token |
-| GET | `/api/ai/status` | `{ok, provider, enabled, configured, model}` |
-| POST | `/api/ai/dish-details` | AI 生成配料/热量/步骤草稿 |
-| GET | `/uploads/dishes/:filename` | 只读图片，禁止目录列举和路径穿越 |
+| PATCH | `/api/orders/:id` | 点餐会话或后厨会话：`cancel` / 后厨的 `accept`、`start`、`finish`；点餐会话只能取消自己的订单 |
+| PATCH | `/api/admin/orders/:id` | 后厨。`accept` / `start` / `finish` / `cancel` |
+| DELETE | `/api/orders/history` | 后厨。清空历史，保留活动单 |
+| GET | `/api/events` | SSE：连接后立即推送订单和菜单；点餐会话只收到本桌订单，之后按桌过滤广播 |
+| GET | `/api/admin/events` | 后厨 SSE：收到全部订单 |
+| GET | `/api/notify/status` | 后厨。PushPlus 启用/角色配置状态，不返回 token |
+| GET | `/api/ai/status` | 后厨。`{ok, provider, enabled, configured, model}` |
+| POST | `/api/ai/dish-details` | 后厨。AI 生成配料/热量/步骤草稿 |
+| GET | `/uploads/dishes/:filename` | 公开只读图片，禁止目录列举和路径穿越 |
+
+除表里标注“公开”的接口外，`/api/*` 都要带有效的点餐会话或后厨会话 Cookie：
+- 菜单写接口、访问码管理、AI、通知状态、清空历史和 `/api/admin/*` 只允许后厨管理端。
+- 点餐会话只能看/操作自己地方的订单和菜单；临时码会话不能派发临时码，也不能推进订单进度。
+- 后厨管理端和点餐会话各用一个 HttpOnly、SameSite=Lax Cookie；HTTPS 部署时自动加 Secure。
 
 ### 订单
 
 - 状态：`pending → accepted → cooking → done`；`pending/accepted → cancelled`
-- 活动订单唯一，既在事务中串行化创建，也由数据库唯一约束兜底；并发创建只有一个成功
+- 活动订单按点餐的地方唯一，既在事务中串行化创建，也由数据库唯一索引兜底；同一桌并发创建只有一个成功，不同桌可以同时存在活动单
 - 创建请求先做旧规则校验（items/备注/开饭时间），再检查活动单；错误码与旧系统一致
 - 单菜 1–9 份；一次最多 20 道菜；整单最多 20 道菜；同菜合并
 - `cancelledBy` 只在 `chef` / `customer` 时写入，`cancelReason` 最多 200 字
 - 响应中的菜名、emoji、分钟数为下单快照；菜品之后被改名/删除不影响历史订单
+- 订单响应新增 `tableId`；`listOrders` 关联出 `tableName`。点餐会话没有权限访问别桌的订单，按 `ORDER_NOT_FOUND` 处理
 - 订单号序列在创建成功前不会因“已有活动单”冲突而消耗
+- 备注、取消原因、菜品 id/路径 id 等文本拒绝 NUL（`\u0000`）和未配对 UTF-16 代理项；失败请求在分配订单号前直接 400
+- `qty`、`serveAfterMinutes`、AI `minutes` 只接受数值或数字字符串；布尔、数组等返回 400
 
 ### 菜单字段与校验
 
 - 旧字段全部保留；新字段返回并支持保存：`image`、`ingredients`、`calories`、`steps`
 - 配料最多 20 项，配料名称必填、名称/用量各最多 30 字；步骤最多 20 步，每步最多 500 字；热量为 0–5000 的整数，空值表示未知
 - 分类名称最多 16 字；菜名最多 30 字；做菜时间 1–240；配色必须是两个十六进制颜色
+- 名称/描述/标签/步骤等文本拒绝 NUL 和未配对 UTF-16 代理项；数据库不接受 NUL，API 不再返回 500
+- AI 返回空白热量字符串时按 `AI_BAD_RESPONSE`（502）处理，不会落成 0
 - 客户端不能直接提交 `image` 字段；只接受 `imageData` 或 `removeImage: true`
 - 新建菜品未传新字段时使用默认值：`image=null`、`ingredients=[]`、`calories=null`、`steps=[]`
 - 新建菜品未传 `minutes` 时沿用旧 API 规则为 10 分钟；数据库列默认值仍为架构文档规定的 30，迁移脚本对旧缺失/非法值回退为 10
@@ -185,6 +216,7 @@ npm run migrate:legacy
 - `GET /api/events`，`Content-Type: text/event-stream`
 - 连接后立即推送 `event: orders` 和 `event: menu`；payload 均带 `serverTime`
 - 订单变化广播 `orders`（`{orders, serverTime}`），菜单变化广播 `menu`（`{categories, dishes, serverTime}`）
+- 菜单写操作在进程内串行并复用事务 advisory lock，广播在读取提交后的快照之后进行；并发更新的最后一条事件不落后于数据库
 - 25 秒心跳；支持多个客户端；`/api/events` 使用 `X-Accel-Buffering: no`
 
 ### PushPlus
@@ -193,14 +225,15 @@ npm run migrate:legacy
 
 | 事件 | 角色 | 标题 |
 | --- | --- | --- |
-| 新订单 | kitchen | `🍚 新订单 #n` |
-| 加菜 | kitchen | `🍽️ 她又加菜啦 #n` |
+| 新订单 | kitchen | `🍚 新订单 #n · 桌名` |
+| 加菜 | kitchen | `🍽️ 加菜啦 #n · 桌名` |
 | 接单 | customer | `👨‍🍳 大厨接单啦 #n` |
 | 开始做饭 | customer | `🔥 开始做饭啦 #n` |
 | 开饭 | customer | `🍽️ 开饭啦！订单 #n` |
-| 点餐端/大厨取消 | customer/kitchen | 沿用旧标题与正文 |
+| 点餐方取消 | kitchen | `🙋 点餐方取消了订单 #n · 桌名` |
+| 后厨取消 | customer | `😥 大厨取消了订单 #n` |
 
-通知通过每个角色独立的 Promise 队列异步发送，不阻塞订单 API；配置读取/发送失败只记日志（不记录 token）。`/api/notify/status` 返回 `{provider:"pushplus", enabled, roles:{kitchen:{configured}, customer:{configured}}}`。
+通知通过每个角色独立的 Promise 队列异步发送，不阻塞订单 API；配置读取/发送失败只记日志（不记录 token）。`/api/notify/status` 返回 `{provider:"pushplus", enabled, roles:{kitchen:{configured}, customer:{configured}}}`。配置文件缺失、JSON 无效或顶层不是对象时按禁用处理，`enabled` 为 false。
 
 ### AI
 
@@ -225,7 +258,11 @@ npm run migrate:legacy
 - JSON 方法只接受对象，数组/原始值返回 `BAD_JSON`
 - 错误响应不返回堆栈；未知 500 不返回内部错误信息
 - 上传目录只通过受控 GET 路由访问，未挂载 `express.static`
-- 本次未增加登录/口令系统（按任务范围）；公网暴露时需评估后续访问控制
+- 访问码会话 Cookie：HttpOnly、SameSite=Lax、Path=/；HTTPS 下自动 Secure。会话 token 在数据库中只保存 SHA-256 哈希
+- 管理密码：scrypt 加随机盐，存 `app_meta.admin_auth`；登录/设置、访问码兑换、临时码派发都有进程内限流
+- 访问码以 8 位字母数字明文保存（跳过易混淆字符），管理员和同桌长期码持有人需要能查看/复制；撤销访问码会级联删除其会话
+- 临时码到期时间存在 `access_codes.expires_at`；会话到期时间取“30 天”和“码到期时间”的较早值
+- `/kitchen` 的管理密码是唯一的后台凭据，忘记后需删除 `app_meta.admin_auth` 并重启；没有账户体系、找回密码、审计日志或每个成员的独立身份记录
 
 ## 测试
 
@@ -248,12 +285,13 @@ npm test
 - 图片上传/读取/替换/移除/删除清理、真实格式校验、2.5 MB / 100 KB / 8 MB 限额、路径穿越、目录列举
 - AI mock 成功、上游失败、超时、响应解析/结构错误、限流、未配置、未启用
 - 最后一个分类不可删（含并发）与历史订单快照
+- 访问码权限：长期码/临时码、码与桌匹配、默认时长与上下限、按桌隔离订单和 SSE、临时码不能管理订单、撤销码立即失效、后厨登录/退出
 
-当前验证结果：测试 10/10 通过；Node 20.20.2 容器内构建和测试通过。迁移 CLI 另以独立数据库、合成旧数据跑过首次导入和重复导入。
+当前验证结果：测试 12/12 通过（本轮另在独立临时库上验证了旧 schema → 新 schema 升级和重复迁移）。
 
 ## 已知边界/风险
 
-1. 无登录/口令，菜单管理、图片上传、AI、订单接口和旧系统一样没有身份校验；AI 已有限流，图片/订单没有额外配额。API 不应直接暴露到公网；`TRUST_PROXY` 默认信任一层 Caddy，如果绕过 Caddy 直接访问，请设为 `0`，否则客户端可伪造 `X-Forwarded-For` 绕过按 IP 的 AI 限流。
+1. 访问码和统一的后厨管理密码不是账号体系；访问码持有人共享同一桌权限。`/api/entry/tables` 和 `/api/auth/session` 是公开的（只暴露桌名和会话状态），图片 `/uploads/dishes/*` 也仍可凭 URL 读取。`TRUST_PROXY` 默认信任一层 Caddy，如果绕过 Caddy 直接访问，请设为 `0`，否则客户端可伪造 `X-Forwarded-For` 绕过按 IP 的限流。
 2. DeepSeek/PushPlus 真实调用未在交付验证中使用真实 Key；由 mock 上游测试。上线前需使用部署机安全配置做真实连通性验证。
 3. AI 限流为单进程内存，重启清零，多实例不共享。
 4. 图片按文件签名校验类型和声明 MIME，不做完整图像重编码、尺寸解析或恶意内容扫描；不会执行 SVG/HTML，但仍建议只允许可信管理员上传。

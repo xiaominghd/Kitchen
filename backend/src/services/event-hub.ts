@@ -17,16 +17,25 @@ class SseConnection {
   private readonly res: Response;
   private readonly hub: EventHub;
   private readonly heartbeatMs: number;
+  /** 点餐方连接只看自己这个地方的订单；管理端为 null，查看全部。 */
+  private readonly tableId: string | null;
   private readonly queue: QueuedEvent[] = [];
   private ready = false;
   private closed = false;
   private heartbeat: NodeJS.Timeout | null = null;
 
-  constructor(req: Request, res: Response, hub: EventHub, heartbeatMs: number) {
+  constructor(
+    req: Request,
+    res: Response,
+    hub: EventHub,
+    heartbeatMs: number,
+    tableId: string | null
+  ) {
     this.req = req;
     this.res = res;
     this.hub = hub;
     this.heartbeatMs = heartbeatMs;
+    this.tableId = tableId;
 
     res.status(200);
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -69,10 +78,26 @@ class SseConnection {
   private write(event: SseEventName, payload: unknown): void {
     if (this.closed) return;
     try {
-      this.res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
+      this.res.write(`event: ${event}\ndata: ${JSON.stringify(this.scopePayload(event, payload))}\n\n`);
     } catch {
       this.close();
     }
+  }
+
+  private scopePayload(event: SseEventName, payload: unknown): unknown {
+    if (this.tableId === null || event !== 'orders') return payload;
+    if (!payload || typeof payload !== 'object' || !('orders' in payload)) return payload;
+    const data = payload as { orders?: unknown; serverTime?: unknown };
+    if (!Array.isArray(data.orders)) return payload;
+    return {
+      ...data,
+      orders: data.orders.filter(
+        (order) =>
+          Boolean(order) &&
+          typeof order === 'object' &&
+          (order as { tableId?: unknown }).tableId === this.tableId
+      )
+    };
   }
 
   private startHeartbeat(): void {
@@ -112,8 +137,14 @@ export class EventHub {
     this.heartbeatMs = options.heartbeatMs ?? 25000;
   }
 
-  register(req: Request, res: Response): SseConnection {
-    const connection = new SseConnection(req, res, this, this.heartbeatMs);
+  register(req: Request, res: Response, scope: { tableId?: string | null } = {}): SseConnection {
+    const connection = new SseConnection(
+      req,
+      res,
+      this,
+      this.heartbeatMs,
+      scope.tableId ?? null
+    );
     this.clients.add(connection);
     return connection;
   }

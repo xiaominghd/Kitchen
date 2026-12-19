@@ -14,9 +14,11 @@ import { ensureUploadDirs, MAX_IMAGE_BYTES } from '../src/services/images';
 import { migrateLegacyData, type LegacyMigrationResult } from '../src/services/legacy-migration';
 import { Notifier } from '../src/services/notify';
 import { AiService } from '../src/services/ai';
+import { AccessService } from '../src/services/access';
 import { InMemoryRateLimiter } from '../src/services/rate-limit';
 import type { Logger } from '../src/logger';
 import type { Order } from '../src/types';
+import { isWellFormedIdentifier, isWellFormedText } from '../src/validation';
 
 const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
 if (!TEST_DATABASE_URL) {
@@ -54,7 +56,14 @@ interface CapturedPush {
   headers: http.IncomingHttpHeaders;
 }
 
-type AiMode = 'success' | 'failure' | 'timeout' | 'malformed' | 'bad_schema';
+type AiMode =
+  | 'success'
+  | 'failure'
+  | 'timeout'
+  | 'malformed'
+  | 'bad_schema'
+  | 'empty_calories'
+  | 'bad_unicode';
 
 interface CapturedAi {
   body: Record<string, unknown>;
@@ -73,6 +82,8 @@ interface RequestOptions {
   rawBody?: string;
   headers?: Record<string, string>;
   origin?: string;
+  /** undefined 使用默认的管理端 Cookie；null 表示匿名请求。 */
+  cookie?: string | null;
 }
 
 const logger = new MemoryLogger();
@@ -91,6 +102,8 @@ let host = '127.0.0.1';
 let port = 0;
 let notifier: Notifier;
 let ai: AiService;
+let access: AccessService;
+let adminCookie = '';
 let pushServer: Server;
 let aiServer: Server;
 let pushRequests: CapturedPush[] = [];
@@ -200,12 +213,36 @@ function mockAiUpstream(): Server {
         steps: ['一步']
       });
     }
+    if (aiMode === 'empty_calories') {
+      content = JSON.stringify({
+        ingredients: [{ name: '盐', amount: '1克' }],
+        calories: '   ',
+        steps: ['一步']
+      });
+    }
+    if (aiMode === 'bad_unicode') {
+      content = JSON.stringify({
+        ingredients: [{ name: '盐\ud800', amount: '1克' }],
+        calories: 100,
+        steps: ['一步']
+      });
+    }
     sendCompletion(content);
   });
 }
 
 function dataUrl(mime: string, buffer: Buffer): string {
   return `data:${mime};base64,${buffer.toString('base64')}`;
+}
+
+function cookieValue(headers: Headers, name: string): string {
+  const list = typeof headers.getSetCookie === 'function' ? headers.getSetCookie() : [];
+  const raw = list.length > 0 ? list : [headers.get('set-cookie') ?? ''];
+  for (const entry of raw) {
+    const first = entry.split(';')[0]?.trim() ?? '';
+    if (first.startsWith(`${name}=`)) return first;
+  }
+  return '';
 }
 
 async function api(
@@ -215,6 +252,10 @@ async function api(
   options: RequestOptions = {}
 ): Promise<ApiResponse> {
   const headers: Record<string, string> = { ...(options.headers ?? {}) };
+  if (!headers.Cookie && !headers.cookie) {
+    const cookie = options.cookie === null ? '' : (options.cookie ?? adminCookie);
+    if (cookie) headers.Cookie = cookie;
+  }
   let payload: string | undefined;
   if (options.rawBody !== undefined) {
     payload = options.rawBody;
@@ -300,6 +341,7 @@ async function startTemporaryApp(tempAi: AiService): Promise<{
     uploadDir,
     notify: notifier,
     ai: tempAi,
+    access,
     logger,
     trustProxy: false
   });
@@ -338,8 +380,8 @@ class SseClient {
   private buffer = '';
   private readonly req: http.ClientRequest;
 
-  constructor(sseBaseUrl: string) {
-    this.req = http.get(`${sseBaseUrl}/api/events`, { headers: { Accept: 'text/event-stream' } }, (res) => {
+  constructor(sseBaseUrl: string, eventPath = '/api/events', cookie: string = adminCookie) {
+    this.req = http.get(`${sseBaseUrl}${eventPath}`, { headers: { Accept: 'text/event-stream', Cookie: cookie } }, (res) => {
       res.setEncoding('utf8');
       res.on('data', (chunk: string) => {
         this.buffer += chunk;
@@ -561,11 +603,13 @@ before(async () => {
 
   notifier = new Notifier({ configPath: notifyConfigFile, logger });
   ai = new AiService({ configPath: aiConfigFile, logger });
+  access = new AccessService({ pool });
   createdApp = createApp({
     pool,
     uploadDir,
     notify: notifier,
     ai,
+    access,
     logger,
     trustProxy: false
   });
@@ -573,6 +617,15 @@ before(async () => {
   port = await listenServer(appServer);
   host = '127.0.0.1';
   baseUrl = `http://${host}:${port}`;
+
+  const setupResponse = await fetch(`${baseUrl}/api/auth/admin/setup`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password: 'test-admin-password' })
+  });
+  assert.equal(setupResponse.status, 201, await setupResponse.clone().text());
+  adminCookie = cookieValue(setupResponse.headers, 'xlc_admin');
+  assert.ok(adminCookie.startsWith('xlc_admin='), '管理端登录 Cookie 应已写入');
 });
 
 after(async () => {
@@ -1087,7 +1140,7 @@ test('订单：活动单唯一、加菜合并、状态机、并发唯一约束�
   assert.equal(await activeOrderCount(), 1);
 
   const constraint = await pool.query<{ count: string }>(
-    "SELECT COUNT(*)::text AS count FROM pg_constraint WHERE conname = 'orders_one_active_unique'"
+    "SELECT COUNT(*)::text AS count FROM pg_indexes WHERE indexname = 'orders_one_active_table_unique'"
   );
   assert.equal(Number(constraint.rows[0].count), 1);
 
@@ -1319,12 +1372,12 @@ test('PushPlus：新单/加菜/接单/开做/开饭/两端取消的通知点与�
   await notifier.flush();
   assert.equal(pushRequests.length, 1);
   assert.equal(pushRequests[0].body.token, 'test-kitchen-token');
-  assert.equal(pushRequests[0].body.title, `🍚 新订单 #${order.number}`);
+  assert.equal(pushRequests[0].body.title, `🍚 新订单 #${order.number} · 小两口食堂`);
   assert.equal(pushRequests[0].body.template, 'markdown');
   assert.equal(pushRequests[0].body.channel, 'wechat');
   assert.match(String(pushRequests[0].body.content), /\*\*2 份 · 希望 .* 左右开饭\*\*/);
   assert.match(String(pushRequests[0].body.content), /旧数据牛腩 × 2/);
-  assert.match(String(pushRequests[0].body.content), /她的话/);
+  assert.match(String(pushRequests[0].body.content), /备注/);
   assert.ok(String(pushRequests[0].body.content).includes('http://canteen.test/kitchen'));
 
   await clearPushRequests();
@@ -1335,7 +1388,7 @@ test('PushPlus：新单/加菜/接单/开做/开饭/两端取消的通知点与�
   await notifier.flush();
   assert.equal(pushRequests.length, 1);
   assert.equal(pushRequests[0].body.token, 'test-kitchen-token');
-  assert.equal(pushRequests[0].body.title, `🍽️ 她又加菜啦 #${order.number}`);
+  assert.equal(pushRequests[0].body.title, `🍽️ 加菜啦 #${order.number} · 小两口食堂`);
   assert.match(String(pushRequests[0].body.content), /\*\*新增：\*\* 🥣 旧数据汤 × 1/);
   assert.ok(String(pushRequests[0].body.content).includes('http://canteen.test/kitchen'));
 
@@ -1380,7 +1433,7 @@ test('PushPlus：新单/加菜/接单/开做/开饭/两端取消的通知点与�
   await notifier.flush();
   assert.equal(pushRequests.length, 1);
   assert.equal(pushRequests[0].body.token, 'test-kitchen-token');
-  assert.equal(pushRequests[0].body.title, `🙋 她取消了订单 #${customerCancelOrder.number}`);
+  assert.equal(pushRequests[0].body.title, `🙋 点餐方取消了订单 #${customerCancelOrder.number} · 小两口食堂`);
   assert.match(String(pushRequests[0].body.content), /这一单不用做啦/);
 
   await clearPushRequests();
@@ -1784,4 +1837,381 @@ test('最后一个分类不可删（含并发保护），删除菜品不破坏�
   assert.ok(snapshotAfter.items.length > 0);
   assert.equal(snapshotAfter.items[0].id, snapshotOrder.items[0].id);
   assert.equal(snapshotAfter.items[0].name, snapshotOrder.items[0].name);
+});
+
+test('QA 回归：非法 Unicode、严格数字、AI 空热量、通知缺配置与菜单并发 SSE', { timeout: 60000 }, async () => {
+  await ensureNoActiveOrder();
+  const menuBefore = await api('GET', '/api/menu');
+  assert.equal(menuBefore.status, 200, menuBefore.text);
+  const categoryId = menuBefore.body.categories[0].id as string;
+
+  const createdDish = await api('POST', '/api/menu/dishes', {
+    name: '回归测试菜',
+    emoji: '🍽️',
+    category: categoryId,
+    minutes: 10
+  });
+  assert.equal(createdDish.status, 201, createdDish.text);
+  const dishId = createdDish.body.dishes.find((dish: any) => dish.name === '回归测试菜').id as string;
+
+  assert.equal(isWellFormedText('正常'), true);
+  assert.equal(isWellFormedText('正常😀'), true);
+  assert.equal(isWellFormedText('末尾\ud800'), false);
+  assert.equal(isWellFormedText('末尾\udc00'), false);
+  assert.equal(isWellFormedIdentifier('末尾\ud800'), false);
+  assert.equal(isWellFormedIdentifier('\ud800'), false);
+
+  const sequenceState = async () =>
+    (
+      await pool.query<{ last_value: string; is_called: boolean }>(
+        'SELECT last_value::text AS last_value, is_called FROM order_number_seq'
+      )
+    ).rows[0];
+  const sequenceBefore = await sequenceState();
+
+  assertError(
+    await api('POST', '/api/orders', {
+      items: [{ id: dishId, qty: 1 }],
+      note: 'a\u0000b'
+    }),
+    400,
+    'BAD_NOTE'
+  );
+  assertError(
+    await api('POST', '/api/orders', {
+      items: [{ id: dishId, qty: 1 }],
+      note: 'a\ud800b'
+    }),
+    400,
+    'BAD_NOTE'
+  );
+  assertError(
+    await api('POST', '/api/orders', {
+      items: [{ id: dishId, qty: 1 }],
+      note: '末尾\ud800'
+    }),
+    400,
+    'BAD_NOTE'
+  );
+  assertError(
+    await api('POST', '/api/orders', { items: [{ id: dishId, qty: true }] }),
+    400,
+    'BAD_QUANTITY'
+  );
+  assertError(
+    await api('POST', '/api/orders', {
+      items: [{ id: dishId, qty: 1 }],
+      serveAfterMinutes: [30]
+    }),
+    400,
+    'BAD_SERVE_TIME'
+  );
+  assertError(
+    await api('POST', '/api/orders', { items: [{ id: '\u0000', qty: 1 }] }),
+    400,
+    'BAD_ITEM'
+  );
+  assert.deepEqual(await sequenceState(), sequenceBefore, '失败的下单请求不应消耗订单号');
+
+  const badMenuName = await api('PATCH', `/api/menu/dishes/${dishId}`, { name: '菜\u0000' });
+  assert.equal(badMenuName.status, 400, badMenuName.text);
+  assert.equal(badMenuName.body.ok, false);
+  const badMenuTrailing = await api('PATCH', `/api/menu/dishes/${dishId}`, {
+    name: '菜\ud800'
+  });
+  assert.equal(badMenuTrailing.status, 400, badMenuTrailing.text);
+
+  const badCategory = await api('POST', '/api/menu/categories', { name: '分类\u0000' });
+  assert.equal(badCategory.status, 400, badCategory.text);
+  const badCategoryTrailing = await api('POST', '/api/menu/categories', {
+    name: '分类\ud800'
+  });
+  assert.equal(badCategoryTrailing.status, 400, badCategoryTrailing.text);
+
+  const missingNotifier = new Notifier({
+    configPath: path.join(tempRoot, 'missing-notify.json'),
+    logger
+  });
+  assert.equal(missingNotifier.getStatus().enabled, false);
+
+  const previousAiMode = aiMode;
+  const freshAi = new AiService({ configPath: aiConfigFile, logger, rateLimitMax: 5 });
+  const freshApp = await startTemporaryApp(freshAi);
+  aiMode = 'empty_calories';
+  try {
+    assertError(
+      await api('POST', '/api/ai/dish-details', { name: '回归测试' }, { origin: freshApp.origin }),
+      502,
+      'AI_BAD_RESPONSE'
+    );
+    assertError(
+      await api('POST', '/api/ai/dish-details', { name: '末尾\ud800' }, { origin: freshApp.origin }),
+      400,
+      'BAD_AI_REQUEST'
+    );
+    aiMode = 'bad_unicode';
+    assertError(
+      await api('POST', '/api/ai/dish-details', { name: '回归测试' }, { origin: freshApp.origin }),
+      502,
+      'AI_BAD_RESPONSE'
+    );
+  } finally {
+    aiMode = previousAiMode;
+    await freshApp.close();
+  }
+
+  const client = new SseClient(baseUrl);
+  try {
+    const initialMenu = await client.waitFor('menu', () => true);
+    assert.ok(Array.isArray(initialMenu.dishes));
+    const mark = client.events.length;
+    const responses = await Promise.all(
+      Array.from({ length: 18 }, (_, index) =>
+        api('PATCH', `/api/menu/dishes/${dishId}`, { tag: `并发${index}` })
+      )
+    );
+    for (const response of responses) {
+      assert.equal(response.status, 200, response.text);
+    }
+
+    const deadline = Date.now() + 6000;
+    while (Date.now() < deadline) {
+      const menuCount = client.events
+        .slice(mark)
+        .filter((entry) => entry.event === 'menu').length;
+      if (menuCount >= 18) break;
+      await sleep(20);
+    }
+    const menuEvents = client.events
+      .slice(mark)
+      .filter((entry) => entry.event === 'menu');
+    assert.ok(menuEvents.length >= 18, `应收到 18 条并发菜单事件，实际 ${menuEvents.length}`);
+
+    const finalMenu = await api('GET', '/api/menu');
+    assert.equal(finalMenu.status, 200, finalMenu.text);
+    const finalDish = finalMenu.body.dishes.find((dish: any) => dish.id === dishId);
+    assert.ok(finalDish);
+    const lastEventDish = menuEvents[menuEvents.length - 1].data.dishes.find(
+      (dish: any) => dish.id === dishId
+    );
+    assert.ok(lastEventDish);
+    assert.equal(lastEventDish.tag, finalDish.tag, '最后一条菜单事件应与数据库最终状态一致');
+  } finally {
+    client.close();
+    await api('DELETE', `/api/menu/dishes/${dishId}`).catch(() => undefined);
+  }
+
+  await ensureNoActiveOrder();
+});
+
+test('访问码权限：长期码/临时码、默认时长、按餐桌隔离与角色限制', { timeout: 45000 }, async () => {
+  await ensureNoActiveOrder();
+  let menuResponse = await api('GET', '/api/menu');
+  assert.equal(menuResponse.status, 200, menuResponse.text);
+  let categoryId = menuResponse.body.categories[0]?.id as string | undefined;
+  if (!categoryId) {
+    const createdCategory = await api('POST', '/api/menu/categories', { name: '权限测试分类' });
+    assert.equal(createdCategory.status, 201, createdCategory.text);
+    categoryId = createdCategory.body.categories[0].id as string;
+    menuResponse = await api('GET', '/api/menu');
+  }
+  const createdDish = await api('POST', '/api/menu/dishes', {
+    name: '权限测试菜',
+    category: categoryId
+  });
+  assert.equal(createdDish.status, 201, createdDish.text);
+  const dishId = (createdDish.body.dishes.find((dish: any) => dish.name === '权限测试菜') as any).id as string;
+
+  // 匿名访问必须被拒绝。
+  assertError(await api('GET', '/api/state', undefined, { cookie: null }), 401, 'AUTH_REQUIRED');
+  assertError(await api('GET', '/api/admin/state', undefined, { cookie: null }), 401, 'ADMIN_AUTH_REQUIRED');
+
+  let overview = await api('GET', '/api/access/overview');
+  assert.equal(overview.status, 200, overview.text);
+  assert.equal(overview.body.settings.tempCodeDefaultHours, 24);
+  assert.ok(overview.body.tables.some((table: any) => table.id === 'home'));
+
+  const createdTable = await api('POST', '/api/access/tables', { name: 'QA 测试桌', emoji: '🍜' });
+  assert.equal(createdTable.status, 201, createdTable.text);
+  const tableId = createdTable.body.table.id as string;
+
+  // 默认时长可调（12 小时），也有上下限校验。
+  let settingsResponse = await api('PATCH', '/api/access/settings', { tempCodeDefaultHours: 12 });
+  assert.equal(settingsResponse.status, 200, settingsResponse.text);
+  assert.equal(settingsResponse.body.settings.tempCodeDefaultHours, 12);
+  assertError(
+    await api('PATCH', '/api/access/settings', { tempCodeDefaultHours: 0 }),
+    400,
+    'BAD_CODE_DURATION'
+  );
+
+  const defaultTemp = await api('POST', '/api/access/codes', {
+    tableId,
+    kind: 'temp',
+    label: '默认时长'
+  });
+  assert.equal(defaultTemp.status, 201, defaultTemp.text);
+  assert.match(String(defaultTemp.body.code.code), /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/);
+  const defaultExpiry = new Date(defaultTemp.body.code.expiresAt).getTime();
+  assert.ok(Math.abs(defaultExpiry - (Date.now() + 12 * 3600 * 1000)) < 60_000);
+
+  const longResponse = await api('POST', '/api/access/codes', {
+    tableId,
+    kind: 'long',
+    label: '家人长期码'
+  });
+  assert.equal(longResponse.status, 201, longResponse.text);
+  const longCode = longResponse.body.code.code as string;
+  assert.equal(longResponse.body.code.expiresAt, null);
+
+  const tempResponse = await api('POST', '/api/access/codes', {
+    tableId,
+    kind: 'temp',
+    label: '客人码',
+    durationHours: 1
+  });
+  assert.equal(tempResponse.status, 201, tempResponse.text);
+  const tempExpiry = new Date(tempResponse.body.code.expiresAt).getTime();
+  assert.ok(Math.abs(tempExpiry - (Date.now() + 3600 * 1000)) < 60_000);
+
+  // 码与餐桌必须匹配；输入允许带连字符和小写。
+  assertError(
+    await api('POST', '/api/auth/redeem', { tableId: 'home', code: longCode }, { cookie: null }),
+    401,
+    'INVALID_ACCESS_CODE'
+  );
+  const formatted = `${longCode.slice(0, 4).toLowerCase()}-${longCode.slice(4)}`;
+  const redeem = await api('POST', '/api/auth/redeem', { tableId, code: formatted }, { cookie: null });
+  assert.equal(redeem.status, 200, redeem.text);
+  assert.equal(redeem.body.order.role, 'member');
+  assert.equal(redeem.body.order.tableName, 'QA 测试桌');
+  const memberCookie = cookieValue(redeem.headers, 'xlc_order');
+  assert.ok(memberCookie.startsWith('xlc_order='));
+
+  const session = await api('GET', '/api/auth/session', undefined, { cookie: memberCookie });
+  assert.equal(session.status, 200, session.text);
+  assert.equal(session.body.order.tableId, tableId);
+  assert.equal(session.body.order.role, 'member');
+
+  // 长期码点餐，只看到自己餐桌的订单。
+  const memberOrder = await api(
+    'POST',
+    '/api/orders',
+    { items: [{ id: dishId, qty: 1 }] },
+    { cookie: memberCookie }
+  );
+  assert.equal(memberOrder.status, 201, memberOrder.text);
+  assert.equal(memberOrder.body.order.tableId, tableId);
+  assert.ok(memberOrder.body.orders.every((order: any) => order.tableId === tableId));
+  const tableOrderId = memberOrder.body.order.id as string;
+
+  // 另一桌同时可以有活动单，管理端能看到全部。
+  const homeOrder = await api('POST', '/api/orders', { items: [{ id: dishId, qty: 1 }], tableId: 'home' });
+  assert.equal(homeOrder.status, 201, homeOrder.text);
+  assert.equal(homeOrder.body.order.tableId, 'home');
+  const homeOrderId = homeOrder.body.order.id as string;
+
+  const adminState = await api('GET', '/api/admin/state');
+  assert.ok(adminState.body.orders.some((order: any) => order.id === tableOrderId));
+  assert.ok(adminState.body.orders.some((order: any) => order.id === homeOrderId));
+  const memberState = await api('GET', '/api/state', undefined, { cookie: memberCookie });
+  assert.ok(memberState.body.orders.length > 0);
+  assert.ok(memberState.body.orders.every((order: any) => order.tableId === tableId));
+
+  // 点餐方不能推进订单状态，也不能动别桌的订单；管理端可以。
+  assertError(
+    await api('PATCH', `/api/orders/${tableOrderId}`, { action: 'accept' }, { cookie: memberCookie }),
+    403,
+    'FORBIDDEN'
+  );
+  assertError(
+    await api('PATCH', `/api/orders/${homeOrderId}`, { action: 'cancel' }, { cookie: memberCookie }),
+    404,
+    'ORDER_NOT_FOUND'
+  );
+
+  // 长期码持有人可以派出临时码，临时码持有人不行。
+  const invite = await api(
+    'POST',
+    '/api/my/codes',
+    { label: '朋友', durationHours: 2 },
+    { cookie: memberCookie }
+  );
+  assert.equal(invite.status, 201, invite.text);
+  assert.equal(invite.body.code.kind, 'temp');
+  const inviteCode = invite.body.code.code as string;
+
+  const myCodes = await api('GET', '/api/my/codes', undefined, { cookie: memberCookie });
+  assert.equal(myCodes.status, 200, myCodes.text);
+  assert.ok(myCodes.body.codes.every((code: any) => code.kind === 'temp'));
+  assert.ok(!JSON.stringify(myCodes.body).includes(longCode));
+
+  const guestRedeem = await api('POST', '/api/auth/redeem', { tableId, code: inviteCode }, { cookie: null });
+  assert.equal(guestRedeem.status, 200, guestRedeem.text);
+  assert.equal(guestRedeem.body.order.role, 'guest');
+  const guestCookie = cookieValue(guestRedeem.headers, 'xlc_order');
+  assertError(
+    await api('POST', '/api/my/codes', { durationHours: 1 }, { cookie: guestCookie }),
+    403,
+    'FORBIDDEN'
+  );
+
+  // 临时码可以取消自己餐桌的待接订单，取消方固定为顾客。
+  const guestCancel = await api(
+    'PATCH',
+    `/api/orders/${tableOrderId}`,
+    { action: 'cancel', by: 'chef' },
+    { cookie: guestCookie }
+  );
+  assert.equal(guestCancel.status, 200, guestCancel.text);
+  assert.equal(guestCancel.body.order.cancelledBy, 'customer');
+
+  // 点餐方 SSE 只收到自己餐桌的订单；管理端取消别桌订单不会泄露过去。
+  const guestSse = new SseClient(baseUrl, '/api/events', guestCookie);
+  try {
+    const initialOrders = await guestSse.waitFor('orders', () => true);
+    assert.ok(initialOrders.orders.every((order: any) => order.tableId === tableId));
+    const mark = guestSse.events.length;
+    const cancelHome = await api('PATCH', `/api/orders/${homeOrderId}`, {
+      action: 'cancel',
+      by: 'chef'
+    });
+    assert.equal(cancelHome.status, 200, cancelHome.text);
+    const nextOrders = await guestSse.waitFor('orders', () => true, mark);
+    assert.ok(nextOrders.orders.every((order: any) => order.tableId === tableId));
+    assert.ok(!nextOrders.orders.some((order: any) => order.id === homeOrderId));
+  } finally {
+    guestSse.close();
+  }
+
+  // 撤销长期码后，该码签发的会话立即失效。
+  const deleteLong = await api('DELETE', `/api/access/codes/${longResponse.body.code.id}`);
+  assert.equal(deleteLong.status, 200, deleteLong.text);
+  assertError(
+    await api('GET', '/api/state', undefined, { cookie: memberCookie }),
+    401,
+    'AUTH_REQUIRED'
+  );
+
+  // 管理端退出/登录；退出后需重新登录。
+  const logout = await api('POST', '/api/auth/logout', { scope: 'admin' });
+  assert.equal(logout.status, 200, logout.text);
+  assertError(await api('GET', '/api/admin/state'), 401, 'ADMIN_AUTH_REQUIRED');
+  assertError(
+    await api('POST', '/api/auth/admin/login', { password: 'wrong-password' }, { cookie: null }),
+    401,
+    'INVALID_ADMIN_PASSWORD'
+  );
+  const login = await api(
+    'POST',
+    '/api/auth/admin/login',
+    { password: 'test-admin-password' },
+    { cookie: null }
+  );
+  assert.equal(login.status, 200, login.text);
+  adminCookie = cookieValue(login.headers, 'xlc_admin');
+  assert.ok(adminCookie.startsWith('xlc_admin='));
+
+  await api('PATCH', '/api/access/settings', { tempCodeDefaultHours: 24 });
+  await ensureNoActiveOrder();
 });

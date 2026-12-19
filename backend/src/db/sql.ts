@@ -8,6 +8,54 @@ CREATE TABLE IF NOT EXISTS app_meta (
   value jsonb NOT NULL DEFAULT '{}'::jsonb
 );
 
+CREATE TABLE IF NOT EXISTS dining_tables (
+  id text PRIMARY KEY,
+  name text NOT NULL CHECK (char_length(btrim(name)) BETWEEN 1 AND 20),
+  emoji text NOT NULL DEFAULT '🍚' CHECK (char_length(emoji) BETWEEN 1 AND 16),
+  position integer NOT NULL DEFAULT 0,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+INSERT INTO dining_tables (id, name, emoji, position)
+VALUES ('home', '小两口食堂', '🍚', 0)
+ON CONFLICT (id) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS access_codes (
+  id text PRIMARY KEY,
+  table_id text NOT NULL REFERENCES dining_tables(id) ON DELETE CASCADE,
+  code text NOT NULL UNIQUE CHECK (code ~ '^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$'),
+  label text NOT NULL DEFAULT '' CHECK (char_length(label) <= 30),
+  kind text NOT NULL CHECK (kind IN ('long', 'temp')),
+  expires_at timestamptz,
+  created_by text NOT NULL DEFAULT 'admin' CHECK (created_by IN ('admin', 'member')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CHECK ((kind = 'long' AND expires_at IS NULL) OR (kind = 'temp' AND expires_at IS NOT NULL))
+);
+
+CREATE INDEX IF NOT EXISTS access_codes_table_idx ON access_codes(table_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS order_sessions (
+  token_hash text PRIMARY KEY,
+  code_id text NOT NULL REFERENCES access_codes(id) ON DELETE CASCADE,
+  table_id text NOT NULL REFERENCES dining_tables(id) ON DELETE CASCADE,
+  role text NOT NULL CHECK (role IN ('member', 'guest')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  expires_at timestamptz NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS order_sessions_code_idx ON order_sessions(code_id);
+CREATE INDEX IF NOT EXISTS order_sessions_table_idx ON order_sessions(table_id);
+CREATE INDEX IF NOT EXISTS order_sessions_expires_idx ON order_sessions(expires_at);
+
+CREATE TABLE IF NOT EXISTS admin_sessions (
+  token_hash text PRIMARY KEY,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  expires_at timestamptz NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS admin_sessions_expires_idx ON admin_sessions(expires_at);
+
 CREATE TABLE IF NOT EXISTS categories (
   id text PRIMARY KEY,
   name text NOT NULL CHECK (char_length(btrim(name)) BETWEEN 1 AND 16),
@@ -45,6 +93,7 @@ CREATE INDEX IF NOT EXISTS dishes_position_idx ON dishes(position, id);
 CREATE TABLE IF NOT EXISTS orders (
   id text PRIMARY KEY,
   number integer NOT NULL UNIQUE,
+  table_id text NOT NULL DEFAULT 'home' REFERENCES dining_tables(id) ON DELETE RESTRICT,
   note text NOT NULL DEFAULT '' CHECK (char_length(note) <= 200),
   serve_after_minutes integer NOT NULL DEFAULT 0
     CHECK (serve_after_minutes IN (0, 30, 60, 90, 120)),
@@ -61,11 +110,44 @@ CREATE TABLE IF NOT EXISTS orders (
   last_added_at timestamptz,
   active_slot integer GENERATED ALWAYS AS (
     CASE WHEN status IN ('pending', 'accepted', 'cooking') THEN 1 ELSE NULL END
-  ) STORED,
-  CONSTRAINT orders_one_active_unique UNIQUE (active_slot)
+  ) STORED
 );
 
 CREATE INDEX IF NOT EXISTS orders_created_idx ON orders(created_at DESC, number DESC);
+
+-- 旧库升级：订单按“点餐的地方”各自允许一个活动单。
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS table_id text;
+UPDATE orders SET table_id = 'home' WHERE table_id IS NULL;
+ALTER TABLE orders ALTER COLUMN table_id SET DEFAULT 'home';
+ALTER TABLE orders ALTER COLUMN table_id SET NOT NULL;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'orders_table_id_fkey'
+      AND conrelid = 'orders'::regclass
+  ) THEN
+    ALTER TABLE orders
+      ADD CONSTRAINT orders_table_id_fkey
+      FOREIGN KEY (table_id) REFERENCES dining_tables(id) ON DELETE RESTRICT;
+  END IF;
+END $$;
+
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'orders_one_active_unique'
+      AND conrelid = 'orders'::regclass
+  ) THEN
+    ALTER TABLE orders DROP CONSTRAINT orders_one_active_unique;
+  END IF;
+END $$;
+
+CREATE UNIQUE INDEX IF NOT EXISTS orders_one_active_table_unique
+  ON orders(table_id, active_slot)
+  WHERE active_slot IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS order_items (
   id bigserial PRIMARY KEY,
@@ -89,7 +171,7 @@ CREATE SEQUENCE IF NOT EXISTS order_number_seq
   CACHE 1;
 `;
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export async function migrateDatabase(pool: Pool): Promise<void> {
   const client = await pool.connect();

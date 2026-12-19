@@ -4,23 +4,12 @@ import {
   STATUS_LABEL,
   TRACKER_COPY,
   fmtTime,
-  formatDateTime,
-  orderEndedAt,
   serveLabel
 } from './utils';
 import { Icon } from './Icons';
 
 function safeItems(order: Order) {
   return Array.isArray(order.items) ? order.items : [];
-}
-
-function itemNames(order: Order): string {
-  return safeItems(order)
-    .map((item) => {
-      const qty = Number(item.qty) || 1;
-      return `${item.name || '一道菜'}${qty > 1 ? ` ×${qty}` : ''}`;
-    })
-    .join('、');
 }
 
 /* -------------------------------------------------------------------------- */
@@ -163,128 +152,4 @@ export function ActiveOrderCard({
   );
 }
 
-/* -------------------------------------------------------------------------- */
-/* 上次吃得不错                                                                */
-/* -------------------------------------------------------------------------- */
 
-export interface MemoryCardProps {
-  order: Order;
-  activeOrder: Order | null;
-  onReorder: (order: Order) => void;
-}
-
-export function MemoryCard({
-  order,
-  activeOrder,
-  onReorder
-}: MemoryCardProps) {
-  const items = safeItems(order);
-  const doneAt = order.doneAt || order.updatedAt || order.createdAt;
-  const emojis = items.slice(0, 3);
-  const extra = items.length > 3 ? items.length - 3 : 0;
-
-  return (
-    <section
-      className="memory-card"
-      aria-label="上次吃得不错"
-      data-testid="memory-card"
-    >
-      <p className="eyebrow">LAST TIME</p>
-      <h2>上次吃得不错</h2>
-      <p className="memory-sub">
-        {formatDateTime(doneAt)} 开饭 · {items.length} 道菜
-      </p>
-      <div className="memory-emojis" aria-hidden="true">
-        {emojis.map((item, index) => (
-          <span className="memory-emoji" key={`${item.id}-${index}`}>
-            {item.emoji || '🍽️'}
-          </span>
-        ))}
-        {extra > 0 ? (
-          <span className="memory-emoji memory-more">+{extra}</span>
-        ) : null}
-      </div>
-      <p className="memory-names">{itemNames(order)}</p>
-      {activeOrder ? (
-        <p className="memory-hint">
-          照旧来一份会先放进购物车，再并进现在这一单。
-        </p>
-      ) : null}
-      <button
-        className="btn btn-soft memory-btn"
-        type="button"
-        onClick={() => onReorder(order)}
-        data-testid="reorder-last-button"
-      >
-        <Icon name="refresh" /> 照旧来一份
-      </button>
-    </section>
-  );
-}
-
-/* -------------------------------------------------------------------------- */
-/* 历史订单                                                                    */
-/* -------------------------------------------------------------------------- */
-
-export interface HistoryCardProps {
-  orders: ReadonlyArray<Order>;
-  onReorder: (order: Order) => void;
-}
-
-const HISTORY_LIMIT = 5;
-
-export function HistoryCard({ orders, onReorder }: HistoryCardProps) {
-  const shown = orders.slice(0, HISTORY_LIMIT);
-  if (shown.length === 0) return null;
-
-  return (
-    <section
-      className="history-card"
-      aria-label="历史订单"
-      data-testid="history-card"
-    >
-      <div className="history-head">
-        <div>
-          <p className="eyebrow">ORDER HISTORY</p>
-          <h2>历史订单</h2>
-        </div>
-        <span className="history-count">最近 {shown.length} 单</span>
-      </div>
-      <ul className="history-list">
-        {shown.map((order) => {
-          const items = safeItems(order);
-          return (
-            <li
-              className="history-order"
-              key={order.id}
-              data-testid={`history-order-${order.id}`}
-            >
-              <div className="history-order-head">
-                <span className="history-order-number">#{order.number}</span>
-                <span
-                  className={`status-badge status-${order.status}`}
-                >
-                  <i className="status-dot" aria-hidden="true" />
-                  {STATUS_LABEL[order.status] || order.status}
-                </span>
-              </div>
-              <p className="history-order-meta">
-                {formatDateTime(orderEndedAt(order)) || '时间未记录'} ·{' '}
-                {items.length} 道菜
-              </p>
-              <p className="history-order-names">{itemNames(order)}</p>
-              <button
-                className="btn btn-soft btn-sm history-reorder"
-                type="button"
-                onClick={() => onReorder(order)}
-                data-testid={`history-reorder-${order.id}`}
-              >
-                <Icon name="refresh" /> 照旧来一份
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-  );
-}

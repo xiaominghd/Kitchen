@@ -4,10 +4,13 @@ React 18 + Vite 6 + TypeScript 5 + React Router 6。只通过相对路径 `/api`
 
 ## 页面
 
-- `/` **点餐页**：分类、搜索、收藏、购物车、备注、开饭时间、活动订单、加菜、历史订单、开饭庆祝、菜品详情（图片/配料/热量/步骤）。
-- `/kitchen` **接单 / 菜单管理页**：订单状态机、SSE、菜单和分类 CRUD、菜品图片上传、配料/热量/制作步骤、AI 生成。
+- `/` **入口/点餐页**：没有点餐会话时先显示入口页，选择点餐的地方（餐桌）并输入长期码或临时码；进入后是点餐页：分类、搜索、收藏、购物车、备注、开饭时间、活动订单、加菜、开饭庆祝、菜品详情（图片/配料/热量/步骤）。主屏不再显示历史订单。
+- `/history` **点过的菜**：完成/取消的历史订单和“照旧来一份”；照旧来一份会把菜放进购物车并回到点餐页自动打开确认弹层。
+- `/kitchen` **后厨管理**：没有管理密码时先设置，之后登录。包含接单、记录、菜单管理、访问码四个标签；可管理点餐的地方、长期码、临时码和默认时长。
 - `/test` **展示页**：从旧 `public/` 复制的纯前端演示，保持零 API 请求、不依赖数据库、不含消息管理；生产由 Caddy 映射到 `test.html`。
 - 旧 `#chef`、`#kitchen`、`#/chef`、`#/kitchen` 书签在 `index.html` 中兼容跳转到 `/kitchen`。
+
+点餐会话（长期码/临时码）后厨会话是分开的 Cookie；`SessionProvider` 在启动和收到 401 时重新读取 `/api/auth/session`，据此显示入口页、点餐页或访问码/登录页。
 
 ## 快速开始
 
@@ -45,19 +48,27 @@ frontend/
     showcase/                展示页使用的图片
   src/
     main.tsx                 React 入口 + Router + 基础样式
-    App.tsx                  路由 / 与 /kitchen
-    types.ts                 API、菜单/订单/AI/SSE 类型
-    lib/api.ts               typed fetch 封装与接口集合
+    App.tsx                  路由与入口守卫（/、/history、/kitchen）
+    auth/SessionContext.tsx  点餐/后厨会话与 401 刷新
+    types.ts                 API、菜单/订单/AI/SSE/访问码类型
+    lib/api.ts               typed fetch 封装与接口集合（含 Cookie 会话）
     lib/sse.ts               EventSource 订阅、重连、清理
+    lib/freshness.ts         按 serverTime 拒绝旧响应的工具
+    lib/clipboard.ts         复制访问码（含非 HTTPS 兜底）
     hooks/useServerEvents.ts React SSE Hook
+    pages/EntryPage.tsx      选地方 + 输入访问码
+    pages/AdminAuthPage.tsx  后厨管理密码设置/登录
     pages/OrderPage.tsx      点餐页入口
-    pages/order/             点餐页组件
+    pages/HistoryPage.tsx    点过的菜子页
+    pages/order/             点餐页组件（含邀请临时码弹层）
     pages/KitchenPage.tsx    接单/菜单管理入口
-    pages/kitchen/           接单页组件
+    pages/kitchen/           后厨组件（含 AccessPanel、HistoryPanel）
     styles/tokens.css        共享变量
     styles/base.css          共享重置/基础控件
-    styles/order.css         点餐页样式
+    styles/order.css         点餐页与历史子页样式
     styles/kitchen.css       接单页样式
+    styles/access.css        入口/后厨登录样式
+    styles/access-panel.css  后厨访问码管理样式
     styles/legacy/           从 v2 复制的样式存档
 ```
 
@@ -66,9 +77,13 @@ frontend/
 共享 API 层在 `src/lib/api.ts`。主要方法：
 
 - 菜单：`getMenu`、`createDish`、`updateDish`、`deleteDish`、`createCategory`、`updateCategory`、`deleteCategory`
-- 订单：`getState`、`createOrder`、`addOrderItems`、`updateOrder`、`clearOrderHistory`
+- 订单：`getState`、`createOrder`、`addOrderItems`、`updateOrder`、`clearOrderHistory`；后厨用 `getAdminState`、`updateAdminOrder`
+- 入口与权限：`getSession`、`getEntryTables`、`redeemCode`、`adminSetup`、`adminLogin`、`logout`
+- 访问码：`getAccessOverview`、`createAccessTable`、`updateAccessTable`、`deleteAccessTable`、`updateAccessSettings`、`createAccessCode`、`deleteAccessCode`、`getMyCodes`、`createMyCode`、`deleteMyCode`
 - 健康检查 / AI / 通知状态：`getHealth`、`getAiStatus`、`generateDishDetails`
 - 兜底：`apiRequest<T>(path, { method, body, signal })`
+
+后厨页的 SSE 使用 `/api/admin/events`（看全部订单），点餐页使用 `/api/events`（仅本桌订单）。请求默认带 `credentials: 'same-origin'`；401 会触发 `xlc:unauthorized` 事件让入口层重新读会话（访问码错误和管理密码错误除外）。
 
 注意：
 
@@ -76,12 +91,17 @@ frontend/
 - 菜品图片：新增/替换用 `imageData`（data URL），移除用 `removeImage: true`；不要提交 `image` 字段，也不要同时提交两者。
 - SSE 订阅使用 `useServerEvents`；后端连接建立后会立刻推送当前 `orders` 和 `menu`。订单变更和菜单变更分别触发对应回调。
 - 前端 AI 请求支持 `AbortSignal` 超时；API Key 只存在后端。
+- 所有菜单/订单全量响应、写响应和 SSE 数据都带 `serverTime`；订单页和厨房页用它拒绝乱序旧响应，避免慢 GET 覆盖实时更新。
+- `api.ts` 校验 2xx 响应结构；畸形响应按 `BAD_RESPONSE` 处理，不清空购物车、不显示成功。
+- 下单/加菜失败时，订单页用请求前的订单快照与当前状态对账；新单在响应丢失期间即使已经完成/取消也能从历史认领并自动收尾，无法确认时阻止再次提交，避免重复下单/加菜。
+- 未确认提交会写入 localStorage（键 `xld-order-pending-submission-v1`，15 分钟有效）；刷新/后退后再次提交仍先对账，不会直接把同批菜加到活动订单；刷新后备注/开饭时间草稿虽会重置，但当前购物车菜品份数一致即可对账；过期或异常未来时间的记录会被清除，避免误吞之后的正常下单。
 
 后端 API 契约和字段校验见 [../backend/README.md](<../backend/README.md>) 与 [../docs/v4-fullstack-architecture.md](<../docs/v4-fullstack-architecture.md>)。
 
 ## 样式与测试标识
 
 - 点餐页使用暖色纸感视觉，接单页使用深色后厨视觉；共享变量在 `tokens.css`。
+- 点餐页去掉了大横幅、英文眉题、浮动标签和渐变封面，改成朴素的家常菜单排版；历史订单挪到 `/history`，后厨记录挪到“记录”标签。
 - 页面关键按钮、弹窗、表单控件带有 `data-testid`，便于 Playwright 回归测试。
 - 订单/菜单卡片、图片和详情页都支持旧数据缺字段时的安全降级（默认 Logo、空态提示）。
 - 响应式在 390px 与 1440px 视口下验证无横向溢出。
@@ -89,7 +109,7 @@ frontend/
 ## 构建镜像
 
 ```bash
-docker build -t xiaoliangkou-web:v4.0.0 .
+docker build -t xiaoliangkou-web:v4.0.1 .
 ```
 
 运行时是 `caddy:2-alpine`，静态产物位于 `/srv`，Caddyfile 位于 `/etc/caddy/Caddyfile`。

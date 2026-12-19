@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { z } from 'zod';
 import { httpError } from '../errors';
+import { assertWellFormedText, isWellFormedText, toStrictNumber } from '../validation';
 import type { Logger } from '../logger';
 import type { AiDishDetails, AiDishInput, DishIngredient } from '../types';
 import { InMemoryRateLimiter, type RateLimitResult } from './rate-limit';
@@ -104,6 +105,7 @@ function readOptionalText(value: unknown, max: number): string {
     throw httpError(400, '菜品资料格式不正确。', 'BAD_AI_REQUEST');
   }
   const text = value.trim();
+  assertWellFormedText(text, '菜品资料', 'BAD_AI_REQUEST');
   if (text.length > max) {
     throw httpError(400, '菜品资料字段过长。', 'BAD_AI_REQUEST');
   }
@@ -127,7 +129,7 @@ export function parseAiDishInput(input: unknown): AiDishInput {
 
   let minutes: number | undefined;
   if (input.minutes !== undefined && input.minutes !== null && input.minutes !== '') {
-    const numeric = Number(input.minutes);
+    const numeric = toStrictNumber(input.minutes);
     if (!Number.isInteger(numeric) || numeric < 1 || numeric > 240) {
       throw httpError(400, '做菜时间需要是 1 到 240 之间的整数分钟。', 'BAD_AI_REQUEST');
     }
@@ -161,19 +163,26 @@ function parseAiOutput(content: string): AiDishDetails {
   const ingredients: DishIngredient[] = [];
   for (const item of parsed.data.ingredients) {
     const name = item.name.trim();
-    if (!name || name.length > MAX_INGREDIENT_NAME) {
+    if (!name || name.length > MAX_INGREDIENT_NAME || !isWellFormedText(name)) {
       throw httpError(502, 'AI 返回内容格式不正确，请稍后重试。', 'AI_BAD_RESPONSE');
     }
     const amountRaw = item.amount === undefined || item.amount === null ? '' : String(item.amount).trim();
-    if (amountRaw.length > MAX_INGREDIENT_AMOUNT) {
+    if (amountRaw.length > MAX_INGREDIENT_AMOUNT || !isWellFormedText(amountRaw)) {
       throw httpError(502, 'AI 返回内容格式不正确，请稍后重试。', 'AI_BAD_RESPONSE');
     }
     ingredients.push({ name, amount: amountRaw });
   }
 
-  const rawCalories = typeof parsed.data.calories === 'string'
-    ? Number(parsed.data.calories.trim())
-    : parsed.data.calories;
+  let rawCalories: number;
+  if (typeof parsed.data.calories === 'string') {
+    const trimmed = parsed.data.calories.trim();
+    if (!trimmed) {
+      throw httpError(502, 'AI 返回内容格式不正确，请稍后重试。', 'AI_BAD_RESPONSE');
+    }
+    rawCalories = Number(trimmed);
+  } else {
+    rawCalories = parsed.data.calories;
+  }
   if (!Number.isInteger(rawCalories) || rawCalories < 0 || rawCalories > MAX_CALORIES) {
     throw httpError(502, 'AI 返回内容格式不正确，请稍后重试。', 'AI_BAD_RESPONSE');
   }
@@ -181,7 +190,7 @@ function parseAiOutput(content: string): AiDishDetails {
   const steps: string[] = [];
   for (const step of parsed.data.steps) {
     const text = step.trim();
-    if (!text || text.length > MAX_STEP_LENGTH) {
+    if (!text || text.length > MAX_STEP_LENGTH || !isWellFormedText(text)) {
       throw httpError(502, 'AI 返回内容格式不正确，请稍后重试。', 'AI_BAD_RESPONSE');
     }
     steps.push(text);

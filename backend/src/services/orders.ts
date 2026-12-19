@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { Pool, PoolClient } from 'pg';
 import { httpError, errorCode } from '../errors';
+import { assertWellFormedText, isWellFormedIdentifier, toStrictNumber } from '../validation';
 import type { Db } from '../db/sql';
 import { withTransaction } from '../db/transaction';
 import type { Order, OrderItem, OrderStatus, CancelledBy } from '../types';
@@ -21,6 +22,8 @@ const TRANSITIONS: Record<OrderAction, { from: OrderStatus[]; to: OrderStatus; s
 interface OrderRow {
   id: string;
   number: number;
+  table_id: string;
+  table_name: string;
   note: string;
   serve_after_minutes: number;
   status: OrderStatus;
@@ -74,6 +77,8 @@ function mapOrder(row: OrderRow, items: OrderItem[]): Order {
   const order: Order = {
     id: row.id,
     number: row.number,
+    tableId: row.table_id,
+    tableName: row.table_name,
     items,
     note: row.note,
     serveAfterMinutes: row.serve_after_minutes,
@@ -100,12 +105,17 @@ function mapOrder(row: OrderRow, items: OrderItem[]): Order {
   return order;
 }
 
-async function listOrders(db: Db): Promise<Order[]> {
+async function listOrders(db: Db, tableId?: string | null): Promise<Order[]> {
+  const scoped = typeof tableId === 'string' && tableId.length > 0;
   const ordersResult = await db.query<OrderRow>(
-    `SELECT id, number, note, serve_after_minutes, status, created_at, updated_at,
-            accepted_at, cooking_at, done_at, cancelled_at, cancelled_by, cancel_reason, last_added_at
-     FROM orders
-     ORDER BY created_at DESC, number DESC`
+    `SELECT o.id, o.number, o.table_id, t.name AS table_name, o.note, o.serve_after_minutes,
+            o.status, o.created_at, o.updated_at, o.accepted_at, o.cooking_at, o.done_at,
+            o.cancelled_at, o.cancelled_by, o.cancel_reason, o.last_added_at
+     FROM orders o
+     JOIN dining_tables t ON t.id = o.table_id
+     ${scoped ? 'WHERE o.table_id = $1' : ''}
+     ORDER BY o.created_at DESC, o.number DESC`,
+    scoped ? [tableId] : []
   );
   if (ordersResult.rows.length === 0) return [];
 
@@ -135,9 +145,12 @@ async function listOrders(db: Db): Promise<Order[]> {
 
 async function getOrderById(db: Db, id: string): Promise<Order | null> {
   const orderResult = await db.query<OrderRow>(
-    `SELECT id, number, note, serve_after_minutes, status, created_at, updated_at,
-            accepted_at, cooking_at, done_at, cancelled_at, cancelled_by, cancel_reason, last_added_at
-     FROM orders WHERE id = $1`,
+    `SELECT o.id, o.number, o.table_id, t.name AS table_name, o.note, o.serve_after_minutes,
+            o.status, o.created_at, o.updated_at, o.accepted_at, o.cooking_at, o.done_at,
+            o.cancelled_at, o.cancelled_by, o.cancel_reason, o.last_added_at
+     FROM orders o
+     JOIN dining_tables t ON t.id = o.table_id
+     WHERE o.id = $1`,
     [id]
   );
   const row = orderResult.rows[0];
@@ -173,7 +186,7 @@ async function resolveItems(client: PoolClient, input: unknown): Promise<OrderIt
 
   const merged = new Map<string, OrderItem>();
   for (const raw of input) {
-    if (!isPlainItem(raw) || typeof raw.id !== 'string') {
+    if (!isPlainItem(raw) || !isWellFormedIdentifier(raw.id)) {
       throw httpError(400, '菜品信息不完整。', 'BAD_ITEM');
     }
 
@@ -186,7 +199,7 @@ async function resolveItems(client: PoolClient, input: unknown): Promise<OrderIt
       throw httpError(400, `菜单里没有这道菜：${raw.id}`, 'UNKNOWN_DISH');
     }
 
-    const qty = Number(raw.qty);
+    const qty = toStrictNumber(raw.qty);
     if (!Number.isInteger(qty) || qty < 1 || qty > 9) {
       throw httpError(400, `${dish.name} 只能点 1 到 9 份。`, 'BAD_QUANTITY');
     }
@@ -217,6 +230,7 @@ function cleanNote(value: unknown): string {
     throw httpError(400, '备注格式不正确。', 'BAD_NOTE');
   }
   const note = value.replace(/\r\n/g, '\n').trim();
+  assertWellFormedText(note, '给大厨的话', 'BAD_NOTE');
   if (note.length > 200) {
     throw httpError(400, '给大厨的话最多 200 个字。', 'NOTE_TOO_LONG');
   }
@@ -225,7 +239,7 @@ function cleanNote(value: unknown): string {
 
 function normalizeServeAfter(value: unknown): number {
   if (value === undefined || value === null) return 0;
-  const minutes = Number(value);
+  const minutes = toStrictNumber(value);
   if (!SERVE_OPTIONS.has(minutes)) {
     throw httpError(400, '开饭时间选项不正确。', 'BAD_SERVE_TIME');
   }
@@ -257,13 +271,41 @@ async function trimHistory(client: PoolClient): Promise<void> {
   );
 }
 
-async function readOrderState(client: PoolClient, orderId: string): Promise<{ order: Order; orders: Order[] }> {
+async function readOrderState(
+  client: PoolClient,
+  orderId: string,
+  scopeTableId: string | null
+): Promise<{ order: Order; orders: Order[] }> {
   const order = await getOrderById(client, orderId);
   if (!order) {
     // 在事务中刚写入的订单正常不会走到这里；保持稳定的错误响应。
     throw httpError(500, '服务器开小差了，请稍后再试。', 'INTERNAL_ERROR');
   }
-  return { order, orders: await listOrders(client) };
+  return { order, orders: await listOrders(client, scopeTableId) };
+}
+
+export interface OrderScope {
+  /** true 表示后厨管理端，可以看到并操作所有地方的订单。 */
+  isAdmin: boolean;
+  /** 点餐方会话所属的地方；管理端为 null。 */
+  tableId: string | null;
+}
+
+const ADMIN_SCOPE: OrderScope = { isAdmin: true, tableId: null };
+
+function assertCodeAllowed(orderTableId: string, scope: OrderScope): void {
+  if (scope.isAdmin) return;
+  if (scope.tableId !== orderTableId) {
+    throw httpError(404, '没有找到这一单。', 'ORDER_NOT_FOUND');
+  }
+}
+
+function scopeTableForQuery(scope: OrderScope): string | null {
+  if (scope.isAdmin) return null;
+  if (!scope.tableId) {
+    throw httpError(401, '请先选择要点餐的地方。', 'AUTH_REQUIRED');
+  }
+  return scope.tableId;
 }
 
 export class OrderService {
@@ -273,15 +315,18 @@ export class OrderService {
     this.pool = options.pool;
   }
 
-  async listOrders(): Promise<Order[]> {
-    return listOrders(this.pool);
+  async listOrders(scope: OrderScope = ADMIN_SCOPE): Promise<Order[]> {
+    return listOrders(this.pool, scopeTableForQuery(scope));
   }
 
   async getOrder(id: string): Promise<Order | null> {
     return getOrderById(this.pool, id);
   }
 
-  async createOrder(input: unknown): Promise<{ order: Order; orders: Order[] }> {
+  async createOrder(
+    input: unknown,
+    scope: OrderScope = ADMIN_SCOPE
+  ): Promise<{ order: Order; orders: Order[] }> {
     if (!isPlainObject(input)) {
       throw httpError(400, '请求格式不正确。', 'BAD_JSON');
     }
@@ -292,17 +337,44 @@ export class OrderService {
       const note = cleanNote(input.note);
       const serveAfterMinutes = normalizeServeAfter(input.serveAfterMinutes);
 
+      let tableId = scopeTableForQuery(scope);
+      if (scope.isAdmin) {
+        const requestedTable = typeof input.tableId === 'string' ? input.tableId.trim() : '';
+        if (requestedTable && !isWellFormedIdentifier(requestedTable)) {
+          throw httpError(400, '点餐的地方不正确。', 'BAD_TABLE');
+        }
+        if (requestedTable) {
+          tableId = requestedTable;
+        } else {
+          const defaultTable = await client.query<{ id: string }>(
+            'SELECT id FROM dining_tables ORDER BY position ASC, created_at ASC, id ASC LIMIT 1'
+          );
+          tableId = defaultTable.rows[0]?.id ?? null;
+        }
+        if (!tableId) {
+          throw httpError(400, '还没有可以点餐的地方。', 'BAD_TABLE');
+        }
+      }
+
+      const tableExists = await client.query('SELECT 1 FROM dining_tables WHERE id = $1', [tableId]);
+      if ((tableExists.rowCount ?? 0) === 0) {
+        throw httpError(400, '点餐的地方不存在。', 'BAD_TABLE');
+      }
+
       // 串行化“创建订单”，避免并发创建时无谓地消耗订单号；
-      // 真正防止两个活动单的最后一道防线仍是 orders_one_active_unique 约束。
-      await client.query("SELECT pg_advisory_xact_lock(hashtext('xiaoliangkou_order_create')::bigint)");
+      // 真正防止两桌同时出现活动单的最后一道防线仍是唯一索引。
+      await client.query(
+        "SELECT pg_advisory_xact_lock(hashtext('xiaoliangkou_order_create:' || $1)::bigint)",
+        [tableId]
+      );
       const activeResult = await client.query(
-        'SELECT 1 FROM orders WHERE status = ANY($1::text[]) LIMIT 1',
-        [ACTIVE_STATUSES]
+        'SELECT 1 FROM orders WHERE table_id = $2 AND status = ANY($1::text[]) LIMIT 1',
+        [ACTIVE_STATUSES, tableId]
       );
       if ((activeResult.rowCount ?? 0) > 0) {
         throw httpError(
           409,
-          '已经有一单在进行中，可以加到那一单里。',
+          '这个地方已经有一单在进行中，可以加到那一单里。',
           'ACTIVE_ORDER_EXISTS'
         );
       }
@@ -316,15 +388,15 @@ export class OrderService {
       try {
         await client.query(
           `INSERT INTO orders
-            (id, number, note, serve_after_minutes, status, created_at, updated_at)
-           VALUES ($1, $2, $3, $4, 'pending', $5, $5)`,
-          [id, numberResult.rows[0].number, note, serveAfterMinutes, now]
+            (id, number, table_id, note, serve_after_minutes, status, created_at, updated_at)
+           VALUES ($1, $2, $3, $4, $5, 'pending', $6, $6)`,
+          [id, numberResult.rows[0].number, tableId, note, serveAfterMinutes, now]
         );
       } catch (error) {
-        if (isUniqueViolation(error, 'orders_one_active_unique')) {
+        if (isUniqueViolation(error, 'orders_one_active_table_unique')) {
           throw httpError(
             409,
-            '已经有一单在进行中，可以加到那一单里。',
+            '这个地方已经有一单在进行中，可以加到那一单里。',
             'ACTIVE_ORDER_EXISTS'
           );
         }
@@ -340,23 +412,31 @@ export class OrderService {
       }
 
       await trimHistory(client);
-      const state = await readOrderState(client, id);
+      const state = await readOrderState(client, id, scopeTableForQuery(scope));
       return state;
     });
   }
 
-  async addItems(orderId: string, input: unknown): Promise<ResolveResult> {
+  async addItems(
+    orderId: string,
+    input: unknown,
+    scope: OrderScope = ADMIN_SCOPE
+  ): Promise<ResolveResult> {
     if (!isPlainObject(input)) {
       throw httpError(400, '请求格式不正确。', 'BAD_JSON');
     }
+    if (!isWellFormedIdentifier(orderId)) {
+      throw httpError(404, '没有找到这一单。', 'ORDER_NOT_FOUND');
+    }
 
     return withTransaction(this.pool, async (client) => {
-      const orderResult = await client.query<{ id: string; status: OrderStatus }>(
-        'SELECT id, status FROM orders WHERE id = $1 FOR UPDATE',
+      const orderResult = await client.query<{ id: string; status: OrderStatus; table_id: string }>(
+        'SELECT id, status, table_id FROM orders WHERE id = $1 FOR UPDATE',
         [orderId]
       );
       const orderRow = orderResult.rows[0];
       if (!orderRow) throw httpError(404, '没有找到这一单。', 'ORDER_NOT_FOUND');
+      assertCodeAllowed(orderRow.table_id, scope);
       if (!isActiveStatus(orderRow.status)) {
         throw httpError(409, '这一单已经结束了，重新下一单吧。', 'ORDER_NOT_ACTIVE');
       }
@@ -431,30 +511,38 @@ export class OrderService {
         [orderId, now]
       );
       await trimHistory(client);
-      const state = await readOrderState(client, orderId);
+      const state = await readOrderState(client, orderId, scopeTableForQuery(scope));
       return { ...state, incoming };
     });
   }
 
   async updateOrder(
     orderId: string,
-    input: unknown
+    input: unknown,
+    scope: OrderScope = ADMIN_SCOPE
   ): Promise<{ order: Order; orders: Order[]; action: 'accept' | 'start' | 'finish' | 'cancel'; cancelledBy?: CancelledBy }> {
     if (!isPlainObject(input)) {
       throw httpError(400, '请求格式不正确。', 'BAD_JSON');
     }
+    if (!isWellFormedIdentifier(orderId)) {
+      throw httpError(404, '没有找到这一单。', 'ORDER_NOT_FOUND');
+    }
 
     return withTransaction(this.pool, async (client) => {
-      const orderResult = await client.query<{ id: string; status: OrderStatus }>(
-        'SELECT id, status FROM orders WHERE id = $1 FOR UPDATE',
+      const orderResult = await client.query<{ id: string; status: OrderStatus; table_id: string }>(
+        'SELECT id, status, table_id FROM orders WHERE id = $1 FOR UPDATE',
         [orderId]
       );
       const orderRow = orderResult.rows[0];
       if (!orderRow) throw httpError(404, '没有找到这一单。', 'ORDER_NOT_FOUND');
+      assertCodeAllowed(orderRow.table_id, scope);
 
       const action = input.action;
       if (typeof action !== 'string') {
         throw httpError(400, '缺少订单操作。', 'BAD_ACTION');
+      }
+      if (!scope.isAdmin && action !== 'cancel') {
+        throw httpError(403, '只有后厨管理端可以操作订单进度。', 'FORBIDDEN');
       }
 
       if (action === 'cancel') {
@@ -463,8 +551,11 @@ export class OrderService {
         }
 
         const reason = cleanNote(input.reason);
-        const requestedBy =
-          input.by === 'chef' || input.by === 'customer' ? (input.by as CancelledBy) : null;
+        const requestedBy: CancelledBy | null = scope.isAdmin
+          ? input.by === 'chef' || input.by === 'customer'
+            ? (input.by as CancelledBy)
+            : null
+          : 'customer';
         const now = new Date();
         await client.query(
           `UPDATE orders SET
@@ -477,7 +568,7 @@ export class OrderService {
           [orderId, now, requestedBy, reason]
         );
         await trimHistory(client);
-        const state = await readOrderState(client, orderId);
+        const state = await readOrderState(client, orderId, scopeTableForQuery(scope));
         return {
           ...state,
           action: 'cancel',
@@ -499,7 +590,7 @@ export class OrderService {
         [orderId, transition.to, now]
       );
       await trimHistory(client);
-      const state = await readOrderState(client, orderId);
+      const state = await readOrderState(client, orderId, scopeTableForQuery(scope));
       return { ...state, action };
     });
   }
