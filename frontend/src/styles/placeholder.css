@@ -1,0 +1,71 @@
+/* ==========================================================================
+   占位页样式
+   --------------------------------------------------------------------------
+   只服务于 OrderPage / KitchenPage 的初始占位内容。
+   页面 agent 替换页面时，可一并删除这些样式和页面里的 import。
+   ========================================================================== */
+
+.placeholder-page {
+  display: grid;
+  place-items: center;
+  padding: clamp(24px, 6vw, 72px) clamp(16px, 4vw, 40px);
+}
+
+.placeholder-card {
+  width: min(600px, 100%);
+  padding: clamp(24px, 5vw, 44px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--paper);
+  box-shadow: var(--shadow-card);
+}
+
+.placeholder-card h1 {
+  margin-top: 10px;
+}
+
+.placeholder-lead {
+  margin-top: 16px;
+  color: var(--muted);
+  font-size: var(--text-md);
+  line-height: 1.8;
+}
+
+.placeholder-meta {
+  margin-top: 18px;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: 1.8;
+}
+
+.placeholder-meta code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(35, 56, 44, 0.06);
+  color: var(--green);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.placeholder-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 24px;
+}
+
+/* 后厨占位：沿用深色操作台与小票纸张语言。 */
+.kitchen-placeholder .placeholder-card {
+  border-color: var(--k-line-strong);
+  background: var(--k-surface);
+}
+
+.kitchen-placeholder .placeholder-lead,
+.kitchen-placeholder .placeholder-meta {
+  color: var(--k-muted);
+}
+
+.kitchen-placeholder .placeholder-meta code {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--k-text-soft);
+}

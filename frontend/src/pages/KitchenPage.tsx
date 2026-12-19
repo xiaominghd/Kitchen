@@ -1,0 +1,684 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { Link } from 'react-router-dom';
+import '../styles/kitchen.css';
+import { useServerEvents } from '../hooks/useServerEvents';
+import { api } from '../lib/api';
+import type { Category, Dish, MenuSnapshot, Order } from '../types';
+import { CategorySheet } from './kitchen/CategorySheet';
+import { ConfirmDialog } from './kitchen/ConfirmDialog';
+import { isActiveStatus } from './kitchen/constants';
+import { DishSheet } from './kitchen/DishSheet';
+import {
+  describeError,
+  normalizeMenu,
+  sameLocalDay,
+  sortOrders,
+  sumQty
+} from './kitchen/format';
+import { useToasts } from './kitchen/hooks';
+import { BrandMark, Icon } from './kitchen/icons';
+import { MenuPanel } from './kitchen/MenuPanel';
+import { OrdersPanel } from './kitchen/OrdersPanel';
+import { ToastStack } from './kitchen/ToastStack';
+import type {
+  AiStatusState,
+  ConfirmOptions,
+  KitchenTab,
+  OrdersSource,
+  SheetState
+} from './kitchen/types';
+
+type BootState = 'loading' | 'ready' | 'error';
+
+function useDocumentTitle(pendingCount: number, activeCount: number): void {
+  useEffect(() => {
+    const previous = document.title;
+    return () => {
+      document.title = previous;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (pendingCount > 0) {
+      document.title = `厨房 · ${pendingCount} 单待接单 · 小两口食堂`;
+    } else if (activeCount > 0) {
+      document.title = `厨房 · ${activeCount} 单进行中 · 小两口食堂`;
+    } else {
+      document.title = '后厨操作台 · 小两口食堂';
+    }
+  }, [activeCount, pendingCount]);
+}
+
+export default function KitchenPage() {
+  const { toasts, pushToast } = useToasts();
+
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [menu, setMenu] = useState<MenuSnapshot>({ categories: [], dishes: [] });
+  const [tab, setTab] = useState<KitchenTab>('orders');
+  const [bootState, setBootState] = useState<BootState>('loading');
+  const [bootError, setBootError] = useState('');
+  const [booted, setBooted] = useState(false);
+  const [sheet, setSheet] = useState<SheetState | null>(null);
+  const [confirm, setConfirm] = useState<ConfirmOptions | null>(null);
+  const [unsupported, setUnsupported] = useState(false);
+  const [hadOnline, setHadOnline] = useState(false);
+  const [bannerRefreshing, setBannerRefreshing] = useState(false);
+  const [aiStatus, setAiStatus] = useState<AiStatusState>({
+    loading: true,
+    data: null,
+    error: null
+  });
+
+  const ordersRef = useRef<Order[]>([]);
+  const ordersLoadedRef = useRef(false);
+  const bootTokenRef = useRef(0);
+  const aiTokenRef = useRef(0);
+  const bannerRefreshingRef = useRef(false);
+  const confirmResolverRef = useRef<((ok: boolean) => void) | null>(null);
+  const tabOrdersRef = useRef<HTMLButtonElement>(null);
+  const tabMenuRef = useRef<HTMLButtonElement>(null);
+
+  const applyOrders = useCallback(
+    (nextOrders: Order[], source: OrdersSource) => {
+      const next = sortOrders(nextOrders);
+      const previous = ordersRef.current;
+
+      if (source !== 'local' && ordersLoadedRef.current) {
+        const previousActive = previous.filter((order) => isActiveStatus(order.status));
+        const previousIds = new Set(previousActive.map((order) => order.id));
+        const nextActive = next.filter((order) => isActiveStatus(order.status));
+
+        const fresh = nextActive.filter((order) => !previousIds.has(order.id));
+        if (fresh.length > 0) {
+          pushToast('有新订单啦，快看看小票。', 'success');
+        } else {
+          for (const order of nextActive) {
+            const old = previousActive.find((item) => item.id === order.id);
+            if (old && sumQty(order.items) > sumQty(old.items)) {
+              pushToast(`订单 #${order.number} 又加菜啦，小票已更新。`, 'info');
+              break;
+            }
+          }
+        }
+      }
+
+      ordersRef.current = next;
+      ordersLoadedRef.current = true;
+      setOrders(next);
+    },
+    [pushToast]
+  );
+
+  const applyMenu = useCallback((nextMenu: MenuSnapshot) => {
+    setMenu(normalizeMenu(nextMenu));
+  }, []);
+
+  const syncOrders = useCallback(async (): Promise<boolean> => {
+    try {
+      const payload = await api.getState();
+      if (Array.isArray(payload?.orders)) {
+        applyOrders(payload.orders, 'sync');
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }, [applyOrders]);
+
+  const syncMenu = useCallback(async (): Promise<boolean> => {
+    try {
+      const payload = await api.getMenu();
+      if (
+        Array.isArray(payload?.categories) &&
+        Array.isArray(payload?.dishes)
+      ) {
+        applyMenu(payload);
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }, [applyMenu]);
+
+  const syncAll = useCallback(async (): Promise<boolean> => {
+    try {
+      const [statePayload, menuPayload] = await Promise.all([
+        api.getState(),
+        api.getMenu()
+      ]);
+      if (Array.isArray(statePayload?.orders)) {
+        applyOrders(statePayload.orders, 'sync');
+      }
+      if (
+        Array.isArray(menuPayload?.categories) &&
+        Array.isArray(menuPayload?.dishes)
+      ) {
+        applyMenu(menuPayload);
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }, [applyMenu, applyOrders]);
+
+  const boot = useCallback(async () => {
+    const token = bootTokenRef.current + 1;
+    bootTokenRef.current = token;
+    setBootState('loading');
+    setBootError('');
+    setBooted(false);
+
+    try {
+      const [statePayload, menuPayload] = await Promise.all([
+        api.getState(),
+        api.getMenu()
+      ]);
+      if (token !== bootTokenRef.current) return;
+
+      if (!statePayload || !Array.isArray(statePayload.orders)) {
+        throw new Error('订单数据格式不正确。');
+      }
+      if (
+        !menuPayload ||
+        !Array.isArray(menuPayload.categories) ||
+        !Array.isArray(menuPayload.dishes)
+      ) {
+        throw new Error('菜单数据格式不正确。');
+      }
+
+      const nextOrders = sortOrders(statePayload.orders);
+      ordersRef.current = nextOrders;
+      ordersLoadedRef.current = true;
+      setOrders(nextOrders);
+      setMenu(normalizeMenu(menuPayload));
+      setBooted(true);
+      setBootState('ready');
+    } catch (error) {
+      if (token !== bootTokenRef.current) return;
+      setBooted(false);
+      setBootState('error');
+      setBootError(
+        describeError(error, '请确认电脑上的食堂服务已经启动，然后再试一次。')
+      );
+    }
+  }, []);
+
+  useEffect(() => {
+    void boot();
+    return () => {
+      bootTokenRef.current += 1;
+    };
+  }, [boot]);
+
+  const connection = useServerEvents({
+    enabled: booted,
+    onOrders: (payload) => applyOrders(payload.orders, 'sse'),
+    onMenu: (payload) =>
+      applyMenu({ categories: payload.categories, dishes: payload.dishes }),
+    // 连接建立 / 重连成功后服务端会立即推送当前 orders 与 menu，无需额外全量请求。
+    onUnsupported: () => setUnsupported(true)
+  });
+
+  useEffect(() => {
+    if (connection === 'online') setHadOnline(true);
+  }, [connection]);
+
+  useEffect(() => {
+    if (!booted) return undefined;
+    const offline = connection === 'offline';
+    if (!unsupported && !offline) return undefined;
+
+    const timer = window.setInterval(() => {
+      if (document.hidden) return;
+      void syncAll();
+    }, 10000);
+    return () => window.clearInterval(timer);
+  }, [booted, connection, syncAll, unsupported]);
+
+  useEffect(() => {
+    if (!booted) return undefined;
+    let lastSyncAt = 0;
+    const refresh = () => {
+      if (document.hidden) return;
+      const now = Date.now();
+      if (now - lastSyncAt < 1500) return;
+      lastSyncAt = now;
+      void syncAll();
+    };
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [booted, syncAll]);
+
+  const loadAiStatus = useCallback(async () => {
+    const token = aiTokenRef.current + 1;
+    aiTokenRef.current = token;
+    setAiStatus((current) => ({ ...current, loading: true, error: null }));
+    try {
+      const data = await api.getAiStatus();
+      if (token !== aiTokenRef.current) return;
+      setAiStatus({ loading: false, data, error: null });
+    } catch (error) {
+      if (token !== aiTokenRef.current) return;
+      setAiStatus({
+        loading: false,
+        data: null,
+        error: describeError(error, '读取 AI 状态失败。')
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadAiStatus();
+    return () => {
+      aiTokenRef.current += 1;
+    };
+  }, [loadAiStatus]);
+
+  const handleRefreshAiStatus = useCallback(() => {
+    void loadAiStatus();
+  }, [loadAiStatus]);
+
+  const stats = useMemo(() => {
+    const now = new Date();
+    let pending = 0;
+    let cooking = 0;
+    let doneToday = 0;
+    let active = 0;
+    for (const order of orders) {
+      if (order.status === 'pending') pending += 1;
+      if (order.status === 'accepted' || order.status === 'cooking') cooking += 1;
+      if (isActiveStatus(order.status)) active += 1;
+      if (
+        order.status === 'done' &&
+        order.doneAt &&
+        sameLocalDay(new Date(order.doneAt), now)
+      ) {
+        doneToday += 1;
+      }
+    }
+    return { pending, cooking, doneToday, active };
+  }, [orders]);
+
+  useDocumentTitle(stats.pending, stats.active);
+
+  const modalOpen = sheet !== null || confirm !== null;
+
+  useEffect(() => {
+    document.body.classList.toggle('k-body-lock', modalOpen);
+    return () => {
+      document.body.classList.remove('k-body-lock');
+    };
+  }, [modalOpen]);
+
+  useEffect(
+    () => () => {
+      const resolver = confirmResolverRef.current;
+      confirmResolverRef.current = null;
+      resolver?.(false);
+    },
+    []
+  );
+
+  const askConfirm = useCallback((options: ConfirmOptions) => {
+    if (confirmResolverRef.current) {
+      const previous = confirmResolverRef.current;
+      confirmResolverRef.current = null;
+      previous(false);
+    }
+    setConfirm(options);
+    return new Promise<boolean>((resolve) => {
+      confirmResolverRef.current = resolve;
+    });
+  }, []);
+
+  const handleConfirmResult = useCallback((ok: boolean) => {
+    const resolver = confirmResolverRef.current;
+    confirmResolverRef.current = null;
+    setConfirm(null);
+    resolver?.(ok);
+  }, []);
+
+  const selectTab = (next: KitchenTab) => {
+    if (tab === next) return;
+    setTab(next);
+    try {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch {
+      // 忽略个别环境不支持带参数 scrollTo 的情况。
+    }
+  };
+
+  const handleTabKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    let next: KitchenTab;
+    if (event.key === 'Home') next = 'orders';
+    else if (event.key === 'End') next = 'menu';
+    else next = tab === 'orders' ? 'menu' : 'orders';
+    selectTab(next);
+    (next === 'orders' ? tabOrdersRef : tabMenuRef).current?.focus();
+  };
+
+  const handleSyncMenu = useCallback(() => {
+    void syncMenu();
+  }, [syncMenu]);
+
+  const openDishSheet = (dish: Dish | null) => {
+    if (menu.categories.length === 0) {
+      pushToast('还没有分类，请先新增一个分类。', 'error');
+      return;
+    }
+    if (aiStatus.error) void loadAiStatus();
+    setSheet({ type: 'dish', dish });
+  };
+
+  const openCategorySheet = (category: Category | null) => {
+    setSheet({ type: 'category', category });
+  };
+
+  const handleDishSaved = (nextMenu: MenuSnapshot, name: string, wasEdit: boolean) => {
+    applyMenu(nextMenu);
+    setSheet(null);
+    pushToast(wasEdit ? `已保存：${name}` : `已添加：${name}`, 'success');
+  };
+
+  const handleCategorySaved = (
+    nextMenu: MenuSnapshot,
+    name: string,
+    wasEdit: boolean
+  ) => {
+    applyMenu(nextMenu);
+    setSheet(null);
+    pushToast(wasEdit ? `已保存分类：${name}` : `已添加分类：${name}`, 'success');
+  };
+
+  const handleManualRefresh = async () => {
+    if (bannerRefreshingRef.current) return;
+    bannerRefreshingRef.current = true;
+    setBannerRefreshing(true);
+    const ok = await syncAll();
+    bannerRefreshingRef.current = false;
+    setBannerRefreshing(false);
+    pushToast(
+      ok ? '已刷新到最新状态。' : '刷新失败，请检查后厨服务。',
+      ok ? 'success' : 'error'
+    );
+  };
+
+  let connectionState: 'online' | 'offline' | 'connecting' | 'failed';
+  let connectionText: string;
+  let connectionTitle: string;
+  if (bootState === 'error') {
+    connectionState = 'failed';
+    connectionText = '未连接';
+    connectionTitle = '没有连接到后厨服务';
+  } else if (!booted) {
+    connectionState = 'connecting';
+    connectionText = '连接中';
+    connectionTitle = '正在连接后厨服务';
+  } else if (connection === 'online') {
+    connectionState = 'online';
+    connectionText = '实时同步';
+    connectionTitle = '已连接，订单和菜单会实时同步';
+  } else if (connection === 'offline') {
+    connectionState = 'offline';
+    connectionText = unsupported ? '未连接' : '重连中…';
+    connectionTitle = unsupported
+      ? '当前浏览器不支持实时推送，已改为定时刷新'
+      : '连接断开了，正在自动重连';
+  } else {
+    connectionState = 'connecting';
+    connectionText = '连接中';
+    connectionTitle = '正在连接后厨服务';
+  }
+
+  const showReconnectBanner =
+    booted &&
+    (unsupported ||
+      connection === 'offline' ||
+      (hadOnline && connection === 'connecting'));
+
+  return (
+    <div className="page-shell theme-kitchen" data-testid="kitchen-page">
+      <a className="k-skip" href="#main">
+        跳到主要内容
+      </a>
+
+      <header className="k-topbar">
+        <div className="k-topbar-inner">
+          <Link
+            className="k-brand"
+            to="/kitchen"
+            aria-label="小两口食堂 后厨操作台"
+            data-testid="brand-home"
+          >
+            <span className="k-brand-mark" aria-hidden="true">
+              <BrandMark />
+            </span>
+            <span className="k-brand-copy">
+              <strong>小两口食堂</strong>
+              <small>后厨操作台</small>
+            </span>
+          </Link>
+
+          <div className="k-topbar-side">
+            <span
+              className="k-connection"
+              data-state={connectionState}
+              role="status"
+              aria-live="polite"
+              title={connectionTitle}
+              data-testid="connection-status"
+            >
+              <i className="k-connection-dot" aria-hidden="true" />
+              <span>{connectionText}</span>
+            </span>
+            <Link className="k-order-link" to="/" data-testid="go-order-page">
+              去点餐页
+              <Icon name="arrowRight" />
+            </Link>
+          </div>
+        </div>
+
+        <div className="k-stats" aria-label="厨房统计">
+          <div
+            className={`k-stat${stats.pending > 0 ? ' is-hot' : ''}`}
+            data-testid="stat-pending"
+          >
+            <span className="k-stat-label">待接单</span>
+            <strong className="k-stat-value">{stats.pending}</strong>
+          </div>
+          <div
+            className={`k-stat${stats.cooking > 0 ? ' is-hot' : ''}`}
+            data-testid="stat-cooking"
+          >
+            <span className="k-stat-label">正在做</span>
+            <strong className="k-stat-value">{stats.cooking}</strong>
+          </div>
+          <div className="k-stat" data-testid="stat-done-today">
+            <span className="k-stat-label">今日开饭</span>
+            <strong className="k-stat-value">{stats.doneToday}</strong>
+          </div>
+        </div>
+      </header>
+
+      <nav className="k-tabbar" aria-label="后厨功能">
+        <div className="k-tabbar-inner" role="tablist" aria-label="后厨功能">
+          <button
+            className={`k-tab${tab === 'orders' ? ' is-active' : ''}`}
+            type="button"
+            id="tabOrders"
+            role="tab"
+            aria-selected={tab === 'orders'}
+            aria-controls="panelOrders"
+            tabIndex={tab === 'orders' ? 0 : -1}
+            data-tab="orders"
+            data-testid="tab-orders"
+            ref={tabOrdersRef}
+            onClick={() => selectTab('orders')}
+            onKeyDown={handleTabKeyDown}
+          >
+            <Icon name="receipt" />
+            <span>接单</span>
+            {stats.active > 0 ? (
+              <span className="k-tab-badge" data-testid="active-badge">
+                {stats.active}
+              </span>
+            ) : null}
+          </button>
+          <button
+            className={`k-tab${tab === 'menu' ? ' is-active' : ''}`}
+            type="button"
+            id="tabMenu"
+            role="tab"
+            aria-selected={tab === 'menu'}
+            aria-controls="panelMenu"
+            tabIndex={tab === 'menu' ? 0 : -1}
+            data-tab="menu"
+            data-testid="tab-menu"
+            ref={tabMenuRef}
+            onClick={() => selectTab('menu')}
+            onKeyDown={handleTabKeyDown}
+          >
+            <Icon name="book" />
+            <span>菜单管理</span>
+          </button>
+        </div>
+      </nav>
+
+      <main id="main" className="k-main">
+        <h1 className="k-sr-only">小两口食堂后厨操作台</h1>
+
+        {showReconnectBanner ? (
+          <div
+            className="k-notice k-reconnect-banner"
+            role="status"
+            data-testid="connection-banner"
+          >
+            <Icon name="info" />
+            <span>
+              {unsupported
+                ? '当前浏览器不支持实时推送，已改为定时刷新。'
+                : connection === 'connecting'
+                  ? '实时连接正在重新连接…'
+                  : '实时连接已断开，正在自动重连…订单和菜单可能不是最新的。'}
+            </span>
+            <button
+              className="k-btn k-btn-ghost k-btn-sm"
+              type="button"
+              onClick={() => void handleManualRefresh()}
+              disabled={bannerRefreshing}
+              data-testid="connection-refresh"
+            >
+              {bannerRefreshing ? '刷新中…' : '立即刷新'}
+            </button>
+          </div>
+        ) : null}
+
+        {bootState === 'loading' ? (
+          <section
+            id="bootScreen"
+            className="k-boot"
+            role="status"
+            aria-live="polite"
+            data-testid="boot-screen"
+          >
+            <span className="k-spinner" aria-hidden="true" />
+            <p>正在打开后厨操作台…</p>
+          </section>
+        ) : bootState === 'error' ? (
+          <section
+            id="bootScreen"
+            className="k-boot is-error"
+            role="alert"
+            data-testid="boot-error"
+          >
+            <span className="k-boot-art" aria-hidden="true">
+              🍳
+            </span>
+            <p>后厨暂时连不上</p>
+            <p className="k-boot-detail">{bootError}</p>
+            <button
+              className="k-btn k-btn-primary"
+              type="button"
+              onClick={() => void boot()}
+              data-action="boot-retry"
+              data-testid="boot-retry"
+            >
+              重新连接
+            </button>
+          </section>
+        ) : (
+          <>
+            <OrdersPanel
+              orders={orders}
+              hidden={tab !== 'orders'}
+              onOrdersApplied={applyOrders}
+              onSyncOrders={syncOrders}
+              onSyncAll={syncAll}
+              askConfirm={askConfirm}
+              pushToast={pushToast}
+              onGoMenu={() => selectTab('menu')}
+            />
+            <MenuPanel
+              menu={menu}
+              hidden={tab !== 'menu'}
+              onMenuApplied={applyMenu}
+              onSyncMenu={handleSyncMenu}
+              askConfirm={askConfirm}
+              pushToast={pushToast}
+              onAddDish={() => openDishSheet(null)}
+              onEditDish={(dish) => openDishSheet(dish)}
+              onAddCategory={() => openCategorySheet(null)}
+              onEditCategory={(category) => openCategorySheet(category)}
+            />
+          </>
+        )}
+      </main>
+
+      <footer className="k-footer">
+        <span>小两口食堂 · 后厨操作台</span>
+        <span className="k-footer-dot" aria-hidden="true">
+          ·
+        </span>
+        <Link to="/" data-testid="footer-order-link">
+          去点餐页
+        </Link>
+      </footer>
+
+      {sheet?.type === 'dish' ? (
+        <DishSheet
+          key={sheet.dish ? `dish-${sheet.dish.id}` : 'dish-new'}
+          dish={sheet.dish}
+          categories={menu.categories}
+          aiStatus={aiStatus}
+          onRefreshAiStatus={handleRefreshAiStatus}
+          askConfirm={askConfirm}
+          onClose={() => setSheet(null)}
+          onSaved={handleDishSaved}
+          onSyncMenu={handleSyncMenu}
+          suspended={confirm !== null}
+        />
+      ) : null}
+
+      {sheet?.type === 'category' ? (
+        <CategorySheet
+          key={sheet.category ? `category-${sheet.category.id}` : 'category-new'}
+          category={sheet.category}
+          onClose={() => setSheet(null)}
+          onSaved={handleCategorySaved}
+          onSyncMenu={handleSyncMenu}
+        />
+      ) : null}
+
+      {confirm ? <ConfirmDialog {...confirm} onResult={handleConfirmResult} /> : null}
+
+      <ToastStack toasts={toasts} />
+    </div>
+  );
+}

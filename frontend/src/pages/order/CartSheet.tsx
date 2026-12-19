@@ -1,0 +1,274 @@
+import { useRef } from 'react';
+import type { Order, ServeAfterMinutes } from '../../types';
+import type { CartLine } from './utils';
+import {
+  SERVE_CHOICES,
+  cartCount,
+  estimateCartMinutes
+} from './utils';
+import { Icon } from './Icons';
+import { useModalLayer } from './useModalLayer';
+
+export interface CartSheetProps {
+  lines: ReadonlyArray<CartLine>;
+  activeOrder: Order | null;
+  note: string;
+  serveAfterMinutes: ServeAfterMinutes;
+  submitting: boolean;
+  error: string;
+  onNoteChange: (value: string) => void;
+  onServeChange: (minutes: ServeAfterMinutes) => void;
+  onIncrement: (dishId: string) => void;
+  onDecrement: (dishId: string) => void;
+  onRemove: (dishId: string) => void;
+  onClear: () => void;
+  onClose: () => void;
+  onSubmit: () => void;
+}
+
+/**
+ * 购物车/下单抽屉。
+ * 没有活动订单时填写备注与开饭时间，有新订单；有活动订单时只把菜加进那一单。
+ */
+export default function CartSheet({
+  lines,
+  activeOrder,
+  note,
+  serveAfterMinutes,
+  submitting,
+  error,
+  onNoteChange,
+  onServeChange,
+  onIncrement,
+  onDecrement,
+  onRemove,
+  onClear,
+  onClose,
+  onSubmit
+}: CartSheetProps) {
+  const panelRef = useRef<HTMLElement>(null);
+  const mode = activeOrder ? 'add' : 'new';
+  const count = cartCount(lines);
+  const estimate = estimateCartMinutes(lines);
+
+  useModalLayer({
+    active: true,
+    panelRef,
+    onEscape: () => {
+      if (!submitting) onClose();
+    },
+    fallbackFocusSelector: '#menuTitle'
+  });
+
+  return (
+    <div className="sheet-layer">
+      <div
+        className="layer-backdrop"
+        aria-hidden="true"
+        onClick={() => {
+          if (!submitting) onClose();
+        }}
+      />
+      <section
+        className="order-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="sheetTitle"
+        aria-busy={submitting}
+        tabIndex={-1}
+        ref={panelRef}
+        data-testid="cart-sheet"
+      >
+        <div className="sheet-grip" aria-hidden="true" />
+        <header className="sheet-head">
+          <div>
+            <p className="eyebrow">
+              {mode === 'add' ? 'ADD TO ORDER' : 'YOUR ORDER'}
+            </p>
+            <h2 id="sheetTitle">{mode === 'add' ? '再加几道' : '确认这一单'}</h2>
+            <p>
+              {mode === 'add'
+                ? '加菜会直接并进现在这一单，不用重新下单。'
+                : '选好了就发送，大厨马上就能收到。'}
+            </p>
+          </div>
+          <button
+            className="icon-btn"
+            type="button"
+            aria-label="关闭确认抽屉"
+            disabled={submitting}
+            onClick={onClose}
+            data-testid="cart-close-button"
+          >
+            <Icon name="close" />
+          </button>
+        </header>
+
+        <div className="sheet-body">
+          {mode === 'add' && activeOrder ? (
+            <div className="sheet-notice">
+              <Icon name="info" />
+              <span>
+                加到订单 #{activeOrder.number}，原来的备注和开饭时间不变。
+              </span>
+            </div>
+          ) : null}
+
+          <div className="sheet-lines-head">
+            <span>已选菜品</span>
+            {lines.length > 0 ? (
+              <button
+                className="text-btn"
+                type="button"
+                disabled={submitting}
+                onClick={onClear}
+                data-testid="cart-clear-button"
+              >
+                清空购物车
+              </button>
+            ) : null}
+          </div>
+
+          <ul className="sheet-lines" aria-label="已选菜品">
+            {lines.map(({ dish, qty }) => (
+              <li
+                className="sheet-line"
+                key={dish.id}
+                data-testid={`cart-line-${dish.id}`}
+              >
+                <span className="sheet-line-emoji" aria-hidden="true">
+                  {dish.emoji || '🍽️'}
+                </span>
+                <div className="sheet-line-info">
+                  <strong>{dish.name}</strong>
+                  <span>约 {Number(dish.minutes) || 10} 分钟</span>
+                </div>
+                <div className="sheet-line-actions">
+                  <button
+                    className="sheet-line-remove"
+                    type="button"
+                    aria-label={`删除${dish.name}`}
+                    disabled={submitting}
+                    onClick={() => onRemove(dish.id)}
+                    data-testid={`cart-remove-${dish.id}`}
+                  >
+                    <Icon name="trash" />
+                  </button>
+                  <div
+                    className="stepper"
+                    role="group"
+                    aria-label={`${dish.name} 数量`}
+                  >
+                    <button
+                      className="stepper-btn"
+                      type="button"
+                      aria-label={`减少一份${dish.name}`}
+                      disabled={submitting}
+                      onClick={() => onDecrement(dish.id)}
+                      data-testid={`cart-dec-${dish.id}`}
+                    >
+                      <Icon name="minus" />
+                    </button>
+                    <span
+                      className="stepper-qty"
+                      aria-live="polite"
+                      data-testid={`cart-qty-${dish.id}`}
+                    >
+                      {qty}
+                    </span>
+                    <button
+                      className="stepper-btn"
+                      type="button"
+                      aria-label={`再加一份${dish.name}`}
+                      disabled={submitting}
+                      onClick={() => onIncrement(dish.id)}
+                      data-testid={`cart-inc-${dish.id}`}
+                    >
+                      <Icon name="plus" />
+                    </button>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+
+          {mode === 'new' ? (
+            <>
+              <fieldset className="sheet-field">
+                <legend className="field-label">想什么时候开饭</legend>
+                <div className="choice-row">
+                  {SERVE_CHOICES.map((choice) => {
+                    const active = choice.minutes === serveAfterMinutes;
+                    return (
+                      <button
+                        className={`choice-chip${active ? ' is-active' : ''}`}
+                        type="button"
+                        key={choice.minutes}
+                        aria-pressed={active}
+                        disabled={submitting}
+                        onClick={() => onServeChange(choice.minutes)}
+                        data-testid={`serve-choice-${choice.minutes}`}
+                      >
+                        {choice.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
+
+              <div className="sheet-field">
+                <label className="field-label" htmlFor="sheetNote">
+                  给大厨的话 <small>可选</small>
+                </label>
+                <textarea
+                  className="note-input"
+                  id="sheetNote"
+                  maxLength={200}
+                  rows={3}
+                  placeholder="少辣、多放肉、今天想喝点热汤……"
+                  value={note}
+                  disabled={submitting}
+                  onChange={(event) => onNoteChange(event.target.value)}
+                  data-testid="cart-note-input"
+                />
+                <div className="char-count">
+                  <span data-testid="cart-note-count">{note.length}</span>/200
+                </div>
+              </div>
+            </>
+          ) : null}
+
+          {error ? (
+            <div className="form-error" role="alert" data-testid="cart-error">
+              <Icon name="info" />
+              <span>{error}</span>
+            </div>
+          ) : null}
+        </div>
+
+        <footer className="sheet-foot">
+          <div className="sheet-total">
+            <span>
+              共 {count} 份 · {lines.length} 道菜
+            </span>
+            <strong>备餐约 {estimate} 分钟</strong>
+          </div>
+          <button
+            className="btn btn-primary sheet-submit"
+            type="button"
+            disabled={submitting || lines.length === 0}
+            onClick={onSubmit}
+            data-testid="cart-submit-button"
+          >
+            {submitting
+              ? '正在发送…'
+              : mode === 'add'
+                ? '加入这一单'
+                : '发送给大厨'}
+            {submitting ? null : <Icon name="arrowRight" />}
+          </button>
+        </footer>
+      </section>
+    </div>
+  );
+}

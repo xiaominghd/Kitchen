@@ -1,0 +1,9 @@
+node_modules
+dist
+.env
+.env.*
+*.log
+.qa-*
+.qa-*/
+*edge-profile*
+coverage

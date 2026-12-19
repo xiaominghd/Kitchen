@@ -1,0 +1,261 @@
+/**
+ * 小两口食堂 v4 · 共享 API 类型
+ *
+ * 契约来源：docs/v4-fullstack-architecture.md（第 4 节 API 契约）
+ * 前端只通过 /api 与 /uploads 和后端通信，不直接读取 JSON，也不连接数据库。
+ *
+ * 如果后端契约调整，请优先更新本文件；页面组件只从本文件导入类型。
+ */
+
+/* -------------------------------------------------------------------------- */
+/* 菜单                                                                        */
+/* -------------------------------------------------------------------------- */
+
+export interface Category {
+  id: string;
+  name: string;
+  emoji: string;
+}
+
+/** 菜品配料；amount 可以为空字符串（没有用量）。 */
+export interface DishIngredient {
+  name: string;
+  amount: string;
+}
+
+/** 提交表单时可省略 amount，后端会规范化为字符串。 */
+export interface DishIngredientInput {
+  name: string;
+  amount?: string;
+}
+
+export interface Dish {
+  id: string;
+  name: string;
+  emoji: string;
+  /** 所属分类 id（对应 Category.id）。 */
+  category: string;
+  description: string;
+  tag: string;
+  minutes: number;
+  difficulty: string;
+  /** 两个十六进制颜色，用于列表封面/默认 Logo 背景。 */
+  colors: [string, string];
+  /** 上传图片路径（/uploads/dishes/<文件名>）；null 表示使用前端默认 Logo 封面。 */
+  image: string | null;
+  ingredients: DishIngredient[];
+  /** 每份大约多少千卡；未知为 null（不要显示成 0）。 */
+  calories: number | null;
+  /** 有序制作步骤。 */
+  steps: string[];
+}
+
+export interface MenuSnapshot {
+  categories: Category[];
+  dishes: Dish[];
+}
+
+/** 菜品新增/编辑的请求体（PATCH 时可只传要修改的字段）。 */
+export interface DishFieldsInput {
+  name?: string;
+  emoji?: string;
+  category?: string;
+  description?: string;
+  tag?: string;
+  minutes?: number;
+  difficulty?: string;
+  colors?: [string, string];
+  ingredients?: DishIngredientInput[];
+  calories?: number | null;
+  steps?: string[];
+  /**
+   * 上传/替换图片：data URL（image/jpeg、image/png、image/webp）。
+   * 不要直接提交 image 字段，服务端只接受 imageData / removeImage。
+   */
+  imageData?: string;
+  /** 移除当前图片（恢复默认 Logo）。imageData 与 removeImage 不能同时提交。 */
+  removeImage?: boolean;
+}
+
+export interface CreateDishInput extends DishFieldsInput {
+  name: string;
+  category: string;
+}
+
+export type UpdateDishInput = DishFieldsInput;
+
+export interface CategoryFieldsInput {
+  name?: string;
+  emoji?: string;
+}
+
+export interface CreateCategoryInput extends CategoryFieldsInput {
+  name: string;
+}
+
+export type UpdateCategoryInput = CategoryFieldsInput;
+
+/* -------------------------------------------------------------------------- */
+/* 订单                                                                        */
+/* -------------------------------------------------------------------------- */
+
+export type OrderStatus = 'pending' | 'accepted' | 'cooking' | 'done' | 'cancelled';
+export type CancelledBy = 'chef' | 'customer';
+export type ServeAfterMinutes = 0 | 30 | 60 | 90 | 120;
+
+export interface OrderItem {
+  /** 菜品 id（下单时的快照 id）。 */
+  id: string;
+  name: string;
+  emoji: string;
+  minutes: number;
+  /** 1–9 份。 */
+  qty: number;
+}
+
+export interface Order {
+  id: string;
+  number: number;
+  items: OrderItem[];
+  note: string;
+  serveAfterMinutes: ServeAfterMinutes;
+  status: OrderStatus;
+  createdAt: string;
+  updatedAt: string;
+  acceptedAt?: string;
+  cookingAt?: string;
+  doneAt?: string;
+  cancelledAt?: string;
+  cancelledBy?: CancelledBy;
+  cancelReason?: string;
+  lastAddedAt?: string;
+}
+
+/** 创建订单/加菜时的商品项。 */
+export interface OrderItemInput {
+  id: string;
+  qty: number;
+}
+
+export interface CreateOrderInput {
+  items: OrderItemInput[];
+  /** 最多 200 字；省略时后端按空字符串处理。 */
+  note?: string;
+  /** 省略时后端按 0 处理。 */
+  serveAfterMinutes?: ServeAfterMinutes;
+}
+
+export interface AddOrderItemsInput {
+  items: OrderItemInput[];
+}
+
+export type OrderAction = 'accept' | 'start' | 'finish' | 'cancel';
+
+export type UpdateOrderInput =
+  | { action: 'accept' | 'start' | 'finish' }
+  | {
+      action: 'cancel';
+      /** 取消原因，最多 200 字。 */
+      reason?: string;
+      /** 取消方；点餐页传 customer，接单页传 chef。 */
+      by?: CancelledBy;
+    };
+
+/* -------------------------------------------------------------------------- */
+/* AI                                                                          */
+/* -------------------------------------------------------------------------- */
+
+export interface AiDishInput {
+  name: string;
+  description?: string;
+  categoryName?: string;
+  tag?: string;
+  difficulty?: string;
+  minutes?: number;
+}
+
+export interface AiDishDetails {
+  ingredients: DishIngredient[];
+  calories: number;
+  steps: string[];
+}
+
+/* -------------------------------------------------------------------------- */
+/* API 响应                                                                    */
+/* -------------------------------------------------------------------------- */
+
+export interface ApiSuccess {
+  ok: true;
+}
+
+export interface ApiErrorPayload {
+  ok: false;
+  error: string;
+  code?: string;
+}
+
+export interface MenuResponse extends ApiSuccess, MenuSnapshot {}
+
+export interface StateResponse extends ApiSuccess {
+  orders: Order[];
+  serverTime: string;
+}
+
+export interface HealthResponse extends ApiSuccess {
+  serverTime: string;
+  db?: {
+    status: 'up' | 'down';
+  };
+}
+
+/** POST /api/orders、POST /api/orders/:id/items、PATCH /api/orders/:id 的成功响应。 */
+export interface OrderResponse extends ApiSuccess {
+  order: Order;
+  orders: Order[];
+}
+
+/** DELETE /api/orders/history 的成功响应。 */
+export interface OrdersResponse extends ApiSuccess {
+  orders: Order[];
+}
+
+export interface AiStatusResponse extends ApiSuccess {
+  provider: 'deepseek';
+  enabled: boolean;
+  configured: boolean;
+  model: string;
+}
+
+export interface AiDishDetailsResponse extends ApiSuccess, AiDishDetails {}
+
+/* -------------------------------------------------------------------------- */
+/* SSE                                                                         */
+/* -------------------------------------------------------------------------- */
+
+export type ServerEventName = 'orders' | 'menu';
+
+/** SSE event: orders */
+export interface OrdersEventPayload {
+  orders: Order[];
+  serverTime: string;
+}
+
+/** SSE event: menu */
+export interface MenuEventPayload extends MenuSnapshot {
+  serverTime: string;
+}
+
+export interface ServerEventPayloadMap {
+  orders: OrdersEventPayload;
+  menu: MenuEventPayload;
+}
+
+export type ServerEventPayload<K extends ServerEventName = ServerEventName> =
+  ServerEventPayloadMap[K];
+
+export type ServerEventHandlers = {
+  [K in ServerEventName]?: (payload: ServerEventPayloadMap[K]) => void;
+};
+
+/** idle 表示尚未启用订阅；connecting/online/offline 对应当前 EventSource 连接状态。 */
+export type ServerConnectionState = 'idle' | 'connecting' | 'online' | 'offline';

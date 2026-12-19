@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#162117">
+  <meta name="description" content="小两口食堂产品演示：点餐页与接单页独立设计，现场体验点菜、接单、开饭流程。">
+  <meta name="robots" content="noindex, nofollow">
+  <title>小两口食堂 · 产品演示</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/test.css">
+  <script src="/test.js" defer></script>
+</head>
+<body>
+  <a class="show-skip" href="#demo">跳到交互演示</a>
+
+  <header class="show-header">
+    <div class="show-header-inner">
+      <a class="show-brand" href="/test" aria-label="小两口食堂产品演示">
+        <span class="show-brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 48 48">
+            <rect width="48" height="48" rx="14" fill="#E7633C"/>
+            <path d="M17.5 14c-2-2 2-3 0-5M24 15c-2-2 2-3 0-5M30.5 14c-2-2 2-3 0-5" fill="none" stroke="#FFF6E8" stroke-width="2" stroke-linecap="round" opacity=".9"/>
+            <path d="M10.5 23h27c-.5 7-5.5 12.5-13.5 12.5S11 30 10.5 23Z" fill="#FFF6E8"/>
+            <path d="M21.4 28.7c-2.2-1.4-3.5-2.6-3.5-4a1.85 1.85 0 0 1 3.5-.75 1.85 1.85 0 0 1 3.5.75c0 1.4-1.3 2.6-3.5 4Z" fill="#E7633C"/>
+          </svg>
+        </span>
+        <span class="show-brand-copy">
+          <strong>小两口食堂</strong>
+          <small>产品演示</small>
+        </span>
+      </a>
+
+      <nav class="show-nav" aria-label="演示页导航">
+        <a href="#demo">交互演示</a>
+        <a href="#details">产品细节</a>
+        <span class="show-demo-chip">DEMO</span>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="show-hero" aria-labelledby="heroTitle">
+      <div class="show-hero-inner">
+        <div class="show-hero-copy">
+          <p class="show-eyebrow show-eyebrow-light">TWO-PERSON KITCHEN · PRODUCT DEMO</p>
+          <h1 id="heroTitle">两个人的小食堂，<span>从点菜到开饭。</span></h1>
+          <p class="show-lead">一个只属于两个人的家庭点餐系统。她点菜，你下厨；点餐页和接单页分开设计，订单一来一回，实时流转。</p>
+
+          <div class="show-hero-actions">
+            <a class="show-btn show-btn-primary" href="#demo">
+              开始交互演示
+              <svg class="show-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg>
+            </a>
+            <a class="show-btn show-btn-ghost" href="#details">看看产品细节</a>
+          </div>
+
+          <ul class="show-hero-tags" aria-label="系统特点">
+            <li>两个独立页面</li>
+            <li>实时状态同步</li>
+            <li>菜单与分类管理</li>
+          </ul>
+        </div>
+
+        <div class="show-hero-visual">
+          <div class="show-hero-flow" aria-hidden="true">
+            <span>她点菜</span>
+            <svg class="show-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15M14 7l5 5-5 5"/></svg>
+            <span>你下厨</span>
+          </div>
+          <div class="show-shots">
+            <figure class="show-shot show-shot-order">
+              <div class="show-shot-frame">
+                <img src="/showcase/order-mobile.png" alt="小两口食堂点餐页真实界面" loading="eager">
+              </div>
+              <figcaption><span>点餐页</span><code>/</code></figcaption>
+            </figure>
+            <figure class="show-shot show-shot-kitchen">
+              <div class="show-shot-frame">
+                <img src="/showcase/kitchen-order-mobile.png" alt="小两口食堂接单页真实界面" loading="eager">
+              </div>
+              <figcaption><span>接单页</span><code>/kitchen</code></figcaption>
+            </figure>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="show-demo" id="demo" aria-labelledby="demoTitle">
+      <div class="show-demo-inner">
+        <header class="show-section-head">
+          <p class="show-eyebrow show-eyebrow-dark">INTERACTIVE DEMO · 当场体验</p>
+          <h2 id="demoTitle">点一单，看它怎么走。</h2>
+          <p>左边是她的点餐页，右边是你的接单页。点菜、送出、接单、开饭，全部在这里模拟。</p>
+        </header>
+
+        <div class="show-demo-stage" id="demoStage">
+          <div class="show-device-col" id="demoOrderCol">
+            <div class="show-device-label"><span>点餐页</span><code>/</code><em>她在用</em></div>
+            <div class="show-device show-device-order">
+              <div class="show-device-screen" id="demoOrderApp">
+                <div class="d-loading">正在准备演示…</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="show-sync" aria-hidden="true">
+            <span class="show-sync-line"></span>
+            <span class="show-sync-badge">
+              <svg class="show-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7h-6V1M4 17h6v6M19.5 7A8.5 8.5 0 0 0 5 6.5M4.5 17A8.5 8.5 0 0 0 19 17.5"/></svg>
+              实时同步
+            </span>
+            <span class="show-sync-line"></span>
+          </div>
+
+          <div class="show-device-col" id="demoKitchenCol">
+            <div class="show-device-label"><span>接单页</span><code>/kitchen</code><em>你用</em></div>
+            <div class="show-device show-device-kitchen">
+              <div class="show-device-screen" id="demoKitchenApp">
+                <div class="d-loading d-loading-dark">正在准备演示…</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="show-demo-controls">
+          <ol class="show-steps" id="demoSteps" aria-label="演示进度">
+            <li data-step="pick">她点菜</li>
+            <li data-step="pending">送到厨房</li>
+            <li data-step="accepted">大厨接单</li>
+            <li data-step="cooking">正在做饭</li>
+            <li data-step="done">开饭啦</li>
+          </ol>
+          <button class="show-btn show-btn-ghost show-btn-small" type="button" data-demo-action="reset">重新演示</button>
+        </div>
+
+        <p class="show-demo-hint" id="demoHint" aria-live="polite">点击菜品旁的 + 加点想吃的，然后点底部的「发送给大厨」。</p>
+        <p class="show-demo-note">演示会自动带上「少辣」的备注和「30 分钟后开饭」，真实系统里这些都可以自己填写。本页所有操作只在当前浏览器里模拟，不会写入任何真实订单。</p>
+      </div>
+    </section>
+
+    <section class="show-details" id="details" aria-labelledby="detailsTitle">
+      <div class="show-details-inner">
+        <header class="show-section-head">
+          <p class="show-eyebrow show-eyebrow-dark">SMALL SYSTEM, BIG CARE</p>
+          <h2 id="detailsTitle">不是把两个页面拼在一起。</h2>
+          <p>点餐和接单各有各的节奏，也各有各的界面。</p>
+        </header>
+
+        <div class="show-feature-grid">
+          <article class="show-feature">
+            <span class="show-feature-icon" aria-hidden="true">
+              <svg class="show-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="7" height="14" rx="2"/><rect x="14" y="5" width="7" height="14" rx="2"/></svg>
+            </span>
+            <h3>两个独立页面</h3>
+            <p>点餐页只负责选菜，接单页只负责做饭和管理菜单。两种设计，不是同一个页面换个颜色。</p>
+          </article>
+
+          <article class="show-feature">
+            <span class="show-feature-icon" aria-hidden="true">
+              <svg class="show-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7h-6V1M4 17h6v6M19.5 7A8.5 8.5 0 0 0 5 6.5M4.5 17A8.5 8.5 0 0 0 19 17.5"/></svg>
+            </span>
+            <h3>每一步都有回音</h3>
+            <p>下单、接单、开始做饭、开饭，两边状态实时对齐，不用来回问一句“看到了吗”。</p>
+          </article>
+
+          <article class="show-feature">
+            <span class="show-feature-icon" aria-hidden="true">
+              <svg class="show-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6.5h15M4.5 12h9M4.5 17.5h6"/><path d="m15.5 15 2 2 3.5-4"/></svg>
+            </span>
+            <h3>菜单可以慢慢长</h3>
+            <p>菜品和分类都能在接单页里新增、编辑、删除，改动会立刻同步到点餐页。</p>
+          </article>
+
+          <article class="show-feature">
+            <span class="show-feature-icon" aria-hidden="true">
+              <svg class="show-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20s-7-4.4-7-9.3A3.9 3.9 0 0 1 12 8a3.9 3.9 0 0 1 7 2.7C19 15.6 12 20 12 20Z"/></svg>
+            </span>
+            <h3>只属于你们两个人</h3>
+            <p>没有会员、没有支付、没有复杂后台。打开就是两个人的餐桌，简单一点，刚好够用。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="show-admin" aria-labelledby="adminTitle">
+      <div class="show-admin-inner">
+        <div class="show-admin-copy">
+          <p class="show-eyebrow show-eyebrow-light">MENU MANAGEMENT</p>
+          <h2 id="adminTitle">菜单，也能在手机上改。</h2>
+          <p>接单页里的「菜单管理」可以新增、编辑、删除菜品，也可以管理分类。点餐页会实时看到变化。</p>
+          <ul class="show-admin-list">
+            <li>新增菜品：名称、emoji、分类、描述、标签、时间、难度</li>
+            <li>编辑和删除菜品，删除前有确认</li>
+            <li>分类的新增、改名、换 emoji 和删除</li>
+            <li>改动实时同步，不用重启服务</li>
+          </ul>
+        </div>
+
+        <figure class="show-admin-visual">
+          <div class="show-device show-device-kitchen show-device-admin">
+            <div class="show-device-screen">
+              <img src="/showcase/menu-manager-mobile.png" alt="接单页中的菜单管理真实界面" loading="eager">
+            </div>
+          </div>
+          <figcaption><span>真实界面</span><code>/kitchen · 菜单管理</code></figcaption>
+        </figure>
+      </div>
+    </section>
+  </main>
+
+  <footer class="show-footer">
+    <div class="show-footer-brand">
+      <span class="show-footer-mark" aria-hidden="true">
+        <svg viewBox="0 0 48 48">
+          <rect width="48" height="48" rx="14" fill="#E7633C"/>
+          <path d="M17.5 14c-2-2 2-3 0-5M24 15c-2-2 2-3 0-5M30.5 14c-2-2 2-3 0-5" fill="none" stroke="#FFF6E8" stroke-width="2" stroke-linecap="round" opacity=".9"/>
+          <path d="M10.5 23h27c-.5 7-5.5 12.5-13.5 12.5S11 30 10.5 23Z" fill="#FFF6E8"/>
+          <path d="M21.4 28.7c-2.2-1.4-3.5-2.6-3.5-4a1.85 1.85 0 0 1 3.5-.75 1.85 1.85 0 0 1 3.5.75c0 1.4-1.3 2.6-3.5 4Z" fill="#E7633C"/>
+        </svg>
+      </span>
+      <strong>小两口食堂</strong>
+    </div>
+    <p>这是「小两口食堂」的产品演示页，专门用来展示点餐页与接单页的分工和主要流程。</p>
+    <p class="show-footer-note">所有操作仅发生在当前页面，刷新即重置；不连接真实订单，不写入任何数据。</p>
+  </footer>
+
+  <noscript>
+    <div class="show-noscript">互动演示需要开启 JavaScript。你仍然可以浏览页面上的真实界面截图。</div>
+  </noscript>
+</body>
+</html>

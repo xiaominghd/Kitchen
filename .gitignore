@@ -3,5 +3,14 @@ config/notify.json
 config/ai.json
 data/*.broken-*
 data/*.tmp
+data/uploads/
+backend/uploads/
+.env
+.env.*
+!.env.example
+frontend/dist/
+backend/dist/
+*.tsbuildinfo
+.qa-*/
 .DS_Store
 Thumbs.db

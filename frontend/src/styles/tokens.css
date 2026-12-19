@@ -1,0 +1,104 @@
+/* ==========================================================================
+   小两口食堂 v4 · 共享设计变量
+   --------------------------------------------------------------------------
+   沿用 v2 的视觉语言，不做新设计系统：
+   - 点餐页：奶油白 / 深绿 / 陶土橙，衬线标题（源自 public/order.css）
+   - 后厨页：炭黑操作台 / 橙色强调 / 小票纸张（源自 public/kitchen.css）
+   页面自己的 CSS 可以直接使用这些变量，或导入 src/styles/legacy 下的旧样式。
+   ========================================================================== */
+
+:root {
+  color-scheme: light;
+
+  /* ---------------------------------------------------------------------- */
+  /* 点餐页 v2 调色板                                                        */
+  /* ---------------------------------------------------------------------- */
+  --cream: #fbf3e6;
+  --cream-deep: #f2e4d0;
+  --paper: #fffdf8;
+  --ink: #243328;
+  --ink-2: #3c4a3f;
+  --muted: #6f6657;
+  --green: #23382c;
+  --green-2: #30493a;
+  --green-3: #3f5e49;
+  --green-soft: #e7ecdf;
+  --orange: #d96138;
+  --orange-dark: #b34925;
+  --orange-soft: #fbe4d6;
+  --gold: #e7bd7c;
+  --line: #e9dcc9;
+  --line-strong: #d9c7b0;
+  --shadow-card: 0 18px 40px -30px rgba(70, 46, 24, 0.5);
+  --shadow-float: 0 22px 44px -18px rgba(23, 39, 29, 0.72);
+
+  /* ---------------------------------------------------------------------- */
+  /* 后厨页 v2 调色板                                                        */
+  /* ---------------------------------------------------------------------- */
+  --k-bg: #121315;
+  --k-bg-2: #17191c;
+  --k-surface: #1c1f23;
+  --k-surface-2: #23272c;
+  --k-line: rgba(255, 255, 255, 0.08);
+  --k-line-strong: rgba(255, 255, 255, 0.15);
+  --k-text: #f2eee6;
+  --k-text-soft: #c8c1b6;
+  --k-muted: #958d82;
+  --k-faint: #6e675d;
+  --k-orange: #ff7a2f;
+  --k-orange-bright: #ff9b54;
+  --k-orange-deep: #d9561c;
+  --k-orange-glow: rgba(255, 122, 47, 0.16);
+  --k-green: #86cf84;
+  --k-red: #ff6b5e;
+  --k-yellow: #f3c46b;
+
+  /* 后厨的票据纸张；点餐页使用上面的 --paper。 */
+  --paper-ink: #231f19;
+  --paper-muted: #746a5c;
+  --paper-line: rgba(35, 31, 25, 0.16);
+
+  /* ---------------------------------------------------------------------- */
+  /* 字体栈（全部使用本机字体，不加载远程字体）                              */
+  /* ---------------------------------------------------------------------- */
+  --font-sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC",
+    system-ui, -apple-system, sans-serif;
+  --font-serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong",
+    "SimSun", serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", Menlo,
+    monospace;
+
+  /* v2 两页各自使用过的别名，保持兼容，方便复用旧 CSS。 */
+  --sans: var(--font-sans);
+  --serif: var(--font-serif);
+  --mono: var(--font-mono);
+
+  /* ---------------------------------------------------------------------- */
+  /* 字号、圆角、版心                                                        */
+  /* ---------------------------------------------------------------------- */
+  --text-2xs: 11px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-md: 15px;
+  --text-lg: 16px;
+  --text-xl: 20px;
+  --text-2xl: 26px;
+  --text-3xl: clamp(28px, 5vw, 44px);
+
+  --radius-xs: 8px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 24px;
+  --radius-pill: 999px;
+
+  --max: 1180px;
+  --header-h: 68px;
+}
+
+/* 后厨页面容器：子元素内使用 --paper 时得到票据纸张色，而不是点餐页纸张色。 */
+.theme-kitchen {
+  color-scheme: dark;
+  --paper: #f7f2e7;
+  --shadow-card: 0 22px 50px -34px rgba(0, 0, 0, 0.9);
+}

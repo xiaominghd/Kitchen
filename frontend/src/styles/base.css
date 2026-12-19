@@ -1,0 +1,554 @@
+/* ==========================================================================
+   小两口食堂 v4 · 全局基础样式
+   --------------------------------------------------------------------------
+   这里只放：重置、字体与标题、页面主题壳、按钮/输入基础、少量工具类。
+   具体页面的布局、卡片、弹层等样式由 src/pages/OrderPage.css /
+   KitchenPage.css（页面 agent 自己的文件）负责。
+   变量见 tokens.css；旧版整页样式见 src/styles/legacy/。
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   Reset
+   -------------------------------------------------------------------------- */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: 1.6;
+  background-color: var(--cream);
+  background-image:
+    radial-gradient(900px 460px at 100% -6%, rgba(217, 97, 56, 0.12), transparent 60%),
+    radial-gradient(800px 500px at -10% 40%, rgba(47, 74, 57, 0.08), transparent 65%);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3,
+h4,
+p,
+ul,
+ol,
+figure {
+  margin: 0;
+}
+
+ul,
+ol {
+  padding: 0;
+  list-style: none;
+}
+
+svg {
+  display: block;
+  max-width: 100%;
+}
+
+a {
+  color: inherit;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  border: 0;
+  padding: 0;
+  background: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+::selection {
+  background: rgba(217, 97, 56, 0.24);
+  color: var(--green);
+}
+
+:where(button, a, input, textarea, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--orange);
+  outline-offset: 3px;
+}
+
+.theme-kitchen ::selection {
+  background: rgba(255, 122, 47, 0.28);
+  color: inherit;
+}
+
+.theme-kitchen :where(button, a, input, textarea, select, [tabindex]):focus-visible {
+  outline-color: var(--k-orange);
+}
+
+/* --------------------------------------------------------------------------
+   页面主题壳
+   -------------------------------------------------------------------------- */
+
+.page-shell {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.theme-order {
+  color: var(--ink);
+  background-color: var(--cream);
+  background-image:
+    radial-gradient(900px 460px at 100% -6%, rgba(217, 97, 56, 0.12), transparent 60%),
+    radial-gradient(800px 500px at -10% 40%, rgba(47, 74, 57, 0.08), transparent 65%);
+}
+
+.theme-kitchen {
+  color: var(--k-text);
+  background-color: var(--k-bg);
+  background-image:
+    radial-gradient(70% 38% at 100% 0%, rgba(255, 122, 47, 0.13), transparent 65%),
+    radial-gradient(42% 30% at 0% 14%, rgba(243, 196, 107, 0.05), transparent 70%),
+    linear-gradient(rgba(255, 255, 255, 0.017) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.017) 1px, transparent 1px);
+  background-size: auto, auto, 32px 32px, 32px 32px;
+  font-family: var(--font-sans);
+  font-size: var(--text-md);
+  line-height: 1.5;
+}
+
+/* --------------------------------------------------------------------------
+   Typography
+   -------------------------------------------------------------------------- */
+
+h1,
+h2,
+h3 {
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+h1 {
+  font-size: var(--text-3xl);
+}
+
+h2 {
+  font-size: var(--text-2xl);
+}
+
+h3 {
+  font-size: var(--text-xl);
+}
+
+/* 点餐页沿用 v2 的衬线标题；后厨页的标题字体由页面自己的 CSS 决定。 */
+.theme-order :is(h1, h2, h3) {
+  font-family: var(--font-serif);
+}
+
+.eyebrow {
+  margin: 0;
+  color: var(--orange-dark);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+
+.eyebrow-light {
+  color: rgba(251, 243, 230, 0.62);
+}
+
+/* --------------------------------------------------------------------------
+   Utilities（沿用 v2 的类名约定）
+   -------------------------------------------------------------------------- */
+
+.icon,
+.k-icon {
+  width: 1.15em;
+  height: 1.15em;
+  flex: none;
+}
+
+.sr-only,
+.k-sr-only {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* --------------------------------------------------------------------------
+   Buttons · 点餐页（沿用 public/order.css 的 .btn 系列）
+   -------------------------------------------------------------------------- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 10px 16px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 13px;
+  line-height: 1.2;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease,
+    box-shadow 0.18s ease, transform 0.18s ease;
+}
+
+.btn .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.btn-primary {
+  background: var(--orange);
+  color: #fff7ec;
+  box-shadow: 0 12px 22px -14px rgba(179, 73, 37, 0.8);
+}
+
+.btn-primary:hover {
+  background: var(--orange-dark);
+}
+
+.btn-primary.is-danger {
+  background: #a53f20;
+}
+
+.btn-primary.is-danger:hover {
+  background: #8d3419;
+}
+
+.btn-soft {
+  background: #f4ead9;
+  border-color: rgba(217, 199, 176, 0.65);
+  color: var(--green);
+}
+
+.btn-soft:hover {
+  background: #efe1cb;
+}
+
+.btn-quiet {
+  background: transparent;
+  border-color: var(--line);
+  color: var(--muted);
+}
+
+.btn-quiet:hover {
+  background: #f6eee3;
+  color: var(--ink);
+}
+
+.btn-sm {
+  min-height: 34px;
+  padding: 7px 12px;
+  font-size: 12px;
+}
+
+.btn:disabled,
+.btn[disabled] {
+  opacity: 0.55;
+  box-shadow: none;
+}
+
+/* --------------------------------------------------------------------------
+   Buttons · 后厨页（沿用 public/kitchen.css 的 .k-btn 系列）
+   -------------------------------------------------------------------------- */
+
+.k-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 42px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--k-text);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease,
+    transform 0.16s ease, opacity 0.16s ease, box-shadow 0.16s ease;
+}
+
+.k-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.k-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.k-btn-primary {
+  border-color: rgba(255, 183, 130, 0.5);
+  background: linear-gradient(180deg, var(--k-orange-bright), var(--k-orange));
+  color: #1c120a;
+  box-shadow: 0 12px 26px -14px rgba(255, 122, 47, 0.85);
+}
+
+.k-btn-primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, #ffb274, var(--k-orange-bright));
+}
+
+.k-btn-ghost {
+  border-color: var(--k-line-strong);
+  background: rgba(255, 255, 255, 0.035);
+  color: var(--k-text-soft);
+}
+
+.k-btn-ghost:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--k-text);
+}
+
+.k-btn-quiet {
+  border-color: var(--k-line);
+  background: transparent;
+  color: var(--k-muted);
+}
+
+.k-btn-quiet:hover:not(:disabled) {
+  border-color: var(--k-line-strong);
+  color: var(--k-text);
+}
+
+.k-btn-danger {
+  border-color: rgba(255, 170, 160, 0.5);
+  background: linear-gradient(180deg, #ff8d81, var(--k-red));
+  color: #2b0e0b;
+}
+
+.k-btn-danger:hover:not(:disabled) {
+  background: linear-gradient(180deg, #ffa69c, #ff7b6f);
+}
+
+.k-btn-danger-ghost {
+  border-color: rgba(255, 107, 94, 0.3);
+  background: transparent;
+  color: #ffa49b;
+}
+
+.k-btn-danger-ghost:hover:not(:disabled) {
+  border-color: rgba(255, 107, 94, 0.55);
+  background: rgba(255, 107, 94, 0.1);
+  color: #ffc5be;
+}
+
+.k-btn-sm {
+  min-height: 38px;
+  padding: 0 12px;
+  border-radius: 9px;
+  font-size: 12px;
+}
+
+.k-btn-xs {
+  min-height: 38px;
+  padding: 0 10px;
+  gap: 5px;
+  border-radius: 8px;
+  font-size: 11.5px;
+}
+
+.k-btn-lg {
+  min-height: 46px;
+  padding: 0 18px;
+  font-size: 13.5px;
+}
+
+/* --------------------------------------------------------------------------
+   Forms · 点餐页
+   -------------------------------------------------------------------------- */
+
+.field-label {
+  display: block;
+  margin: 0 0 8px;
+  padding: 0;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1.5;
+}
+
+.field-label small {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.note-input {
+  display: block;
+  width: 100%;
+  min-height: 92px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  outline: none;
+  background: #fffaf2;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.7;
+  resize: vertical;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.note-input:focus {
+  border-color: rgba(217, 97, 56, 0.6);
+  box-shadow: 0 0 0 4px rgba(217, 97, 56, 0.1);
+}
+
+.note-input::placeholder {
+  color: #a99b87;
+  opacity: 1;
+}
+
+.char-count {
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.form-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #fdeae1;
+  color: #973b19;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.form-error > .icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin-top: 2px;
+}
+
+/* --------------------------------------------------------------------------
+   Forms · 后厨页
+   -------------------------------------------------------------------------- */
+
+.k-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.k-field-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.k-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 8px;
+  color: var(--k-text-soft);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.k-label small {
+  color: var(--k-muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.k-hint {
+  margin: 0;
+  color: var(--k-muted);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.k-input,
+.k-textarea,
+.k-select {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--k-line-strong);
+  border-radius: 10px;
+  outline: 0;
+  background: #14161a;
+  color: var(--k-text);
+  font-size: 14px;
+  line-height: 1.5;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.k-textarea {
+  min-height: 92px;
+  resize: vertical;
+}
+
+.k-select {
+  appearance: auto;
+}
+
+.k-input::placeholder,
+.k-textarea::placeholder {
+  color: var(--k-faint);
+}
+
+.k-input:focus,
+.k-textarea:focus,
+.k-select:focus {
+  border-color: rgba(255, 122, 47, 0.7);
+  box-shadow: 0 0 0 3px rgba(255, 122, 47, 0.15);
+}
+
+.k-input:disabled,
+.k-textarea:disabled,
+.k-select:disabled {
+  opacity: 0.6;
+}

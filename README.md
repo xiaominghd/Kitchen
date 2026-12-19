@@ -1,252 +1,212 @@
-# 小两口食堂
+# 小两口食堂 v4
 
-> 只属于我们两个人的家庭点餐小食堂。她点菜，我下厨。
+> 她点菜，我下厨。  
+> React + Node.js/TypeScript + PostgreSQL + Docker 的全栈版本。
 
-一个零依赖、打开就能用的手机网页版点餐小应用。点餐和接单已经被拆成两个真正独立的页面：她打开点餐页选菜、提交；你打开接单页收到订单，按 **接单 → 开做 → 开饭** 推进。厨房页还内置了菜品和分类管理，不用改代码就能调整菜单。另有一个独立的 `/test` 产品演示页，适合直接发给朋友看。
+小两口食堂已经从“单体 Node + JSON 文件”重构成了前后端分离、有数据库、可容器化部署的系统。点餐页和接单/后厨页仍是两个独立页面；现有订单、菜单、PushPlus、`/test` 展示页全部保留，并加入了菜品图片、配料、热量、制作方法和 DeepSeek AI 生成。
 
-<p>
-  <img src="screenshots/order-mobile.png" width="31%" alt="独立点餐页">
-  <img src="screenshots/kitchen-order-mobile.png" width="31%" alt="独立接单页">
-  <img src="screenshots/menu-manager-mobile.png" width="31%" alt="菜单管理">
-</p>
-
-## 在线地址（已部署到阿里云）
+## 在线访问
 
 | 页面 | 地址 | 用途 |
 | --- | --- | --- |
-| 点餐页 | **<http://www.ghfspark.cn:8787>** | 女朋友选菜、下单、看进度 |
-| 接单 / 厨房页 | **<http://www.ghfspark.cn:8787/kitchen>** | 你接单、做饭，管理菜品和分类 |
-| 产品演示页 | **<http://www.ghfspark.cn:8787/test>** | 给大家看的交互展示；不接真实数据、不含消息管理 |
+| 点餐页 | <http://39.96.217.54:8787/> | 她选菜、下单、看进度 |
+| 接单 / 菜单管理 | <http://39.96.217.54:8787/kitchen> | 你接单、做饭、管理菜单、AI/图片维护 |
+| 产品演示页 | <http://39.96.217.54:8787/test> | 给别人看的纯前端展示，不接数据库、不含消息管理 |
 
-- 域名 `www.ghfspark.cn` 已解析到 `39.96.217.54`，当前通过 **HTTP + 8787** 访问；原 IP 地址仍然可用。
-- 手机用 Wi-Fi 或流量都能打开，不需要和你家电脑连同一个网络。
-- 两个页面是独立设计：点餐页是暖色菜单，接单页是深色后厨操作台；页面上没有“点餐/厨房”切换按钮。
-- 建议把两个地址分别存在各自手机的书签或主屏幕。旧的 `#chef` 书签会自动跳到 `/kitchen`。
-- `/test` 是独立展示页：不读取真实订单/菜单、不写入任何数据，也不含消息管理；所有演示操作只存在浏览器内存里，刷新即重置。
-- 服务运行在阿里云 ECS 上，由 systemd 托管并设置开机自启；你关掉自己的电脑不会影响它。
+> **域名状态**：`www.ghfspark.cn` 已解析到 `39.96.217.54`，但目前被阿里云以 **ICP 未备案** 原因拦截（HTTP 403）。完成 ICP 备案前，请使用上面的 IP 地址。备案通过后，还需更新 Caddy 的域名/HTTPS 配置和通知里的 `publicBaseUrl`，详见 [部署与运维手册](<docs/v4-deployment-runbook.md>)。
 
-## 怎么用
+> 当前系统没有访问口令，知道地址即可打开点餐页和 `/kitchen`，也可调用 AI 接口。因为运行在公网，建议下一步增加共享口令或登录保护。
 
-1. 她在点餐页选菜、写备注、选择开饭时间，点「发送给大厨」。
-2. 你在接单页看到小票，点「接单」。
-3. 开始做饭时点「开始做饭」。
-4. 做好后点「开饭啦」，她那边会收到开饭提醒和庆祝弹层。
-5. 如果临时做不了，可以在小票上点「今天做不了」，这一单会被取消。
+## 功能
 
-同一时间只保留一个进行中的订单，避免两个人在不同设备上同时点出两桌菜。进行中的订单可以直接加菜，不用重新提交。
+- **两个独立页面**：`/` 点餐、`/kitchen` 接单与菜单管理；没有“切换角色”的开关。
+- **点餐页**：分类、搜索、收藏、购物车、备注、开饭时间、活动订单进度、取消待接单订单、加菜、历史订单、提醒、开饭庆祝、照旧来一份。
+- **接单页**：待处理小票、接单 → 开始做饭 → 开饭、主厨取消、历史/清空历史、实时 SSE、断线重连。
+- **菜单管理**：菜品分类完整增删改；分类有菜品或只剩最后一个时不能删除；搜索和筛选；新增/删除都实时同步点餐页。
+- **菜品详情**：图片（默认 Logo 兜底）、描述、配料、热量、制作步骤；点餐页桌面弹窗、手机底抽屉。
+- **图片**：接单页选择/替换/移除图片，客户端压缩后随菜品一起提交；服务端校验真实图片格式，保存到持久化 volume。
+- **AI**：DeepSeek Flash 生成配料、热量、制作步骤；只回填表单，不自动保存；未配置、超时、限流或返回格式错误不会破坏现有内容。API Key 只在服务端配置文件中。
+- **PushPlus**：新订单、加菜、接单、开始做饭、开饭、取消等事件继续按厨房/点餐角色发送。
+- **`/test`**：保留的独立展示页，纯浏览器内存模拟，**零 `/api` 请求**，不依赖数据库，不含消息管理。
+- **不做售罄/上下架**：按当前产品范围不引入售罄状态。
+- **旧书签兼容**：`/#chef`、`/#kitchen`、`/#/chef`、`/#/kitchen` 会跳转到 `/kitchen`。
 
-## 已经能做什么
+## 架构
 
-- **两个独立页面**：`/` 是点餐页，`/kitchen` 是接单/厨房页；两套布局、两套视觉，不再共用一个角色切换开关。
-- **产品演示页**：`/test` 用纯前端模拟两端流程，观众可以当场点菜、接单、开饭；页面不连接真实数据，也不含消息管理。
-- **点餐页**：真实分类筛选、搜索、收藏（保存在当前设备）、数量加减、购物车、备注、开饭时间、我的订单进度、取消未接单订单。
-- **菜单管理**：在接单页的「菜单管理」里新增、编辑、删除菜品；新增、改名、删除分类；改动会实时同步到点餐页，不需要重启服务。
-- **菜品内容**：18 道家常菜，下饭菜、清爽小炒、汤羹、主食、甜品共 5 个分类；菜品包含 emoji、渐变、标签、时间、难度和描述。
-- **实时同步**：点餐端提交后，接单页立刻出现小票；接单、开做、开饭都会实时回传；菜单修改也会实时同步。
-- **订单协作**：一单进行中也能加菜；待接单时可以取消；完成后可以「上次吃得不错，照旧来一份」。
-- **开饭庆祝**：接单页点「开饭啦」后，点餐端会弹出带彩纸的庆祝画面。
-- **微信推送（PushPlus）**：新订单、加菜、接单、开做、开饭、取消会按角色发到对应微信；配置好后页面没开着也能收到。
-- **自动保存**：订单和菜单分别保存在服务器的 `data/orders.json`、`data/menu.json`，重启服务后还在。
+```text
+Internet
+  |
+  |  TCP 8787
+  v
+[Caddy · web]
+  静态 React + /test，反向代理 /api 与 /uploads
+        |
+        v
+[Express · api]  Node 20 + TypeScript + pg
+  订单 / 菜单 / 图片 / AI / PushPlus / SSE / 旧数据迁移
+        |
+        v
+[PostgreSQL 16 · db]  PostgreSQL volume
+```
 
-## 云端运行与维护
+- **前端**：React 18 + Vite 6 + TypeScript 5 + React Router 6，构建产物由 Caddy 提供。
+- **后端**：Node.js 20 + Express 5 + TypeScript + PostgreSQL（`pg`）+ Zod；服务启动自动建表/迁移。
+- **实时**：SSE `/api/events`，服务端主动推送 `orders`、`menu` 事件。
+- **容器**：`web`、`api` 为自建镜像；`db` 为官方 `postgres:16-alpine`；通过 Docker Compose 编排。
+- **数据持久化**：PostgreSQL 命名 volume `xiaoliangkou-v4_pgdata`；图片 volume `xiaoliangkou-v4_uploads`。
 
-- 服务器：阿里云 ECS，地域 `cn-beijing`，实例 `i-2ze13xzzreww2c7c48vg`
-- 公网地址：`www.ghfspark.cn:8787`（域名解析到 `39.96.217.54`；入方向安全组已放行 TCP 8787）
-- 系统：Alibaba Cloud Linux 3，Node.js 20
-- systemd 服务名：`xiaoliangkou-canteen`（运行账号 `canteen`，开机自启）
-- 代码目录：`/opt/xiaoliangkou-canteen`
-- 订单数据：`/opt/xiaoliangkou-canteen/data/orders.json`
-- 菜单数据：`/opt/xiaoliangkou-canteen/data/menu.json`
+## 本地运行（Docker Compose）
 
-可以在阿里云 Workbench 终端或本机 `workbench` CLI 里执行维护命令：
+前置：Docker Desktop / Docker Engine，Node.js 20（不使用 Docker 的独立开发方式需要）。
 
 ```bash
-# 查看服务状态
-systemctl status xiaoliangkou-canteen
+cp .env.example .env
+# 修改 .env 里的 POSTGRES_PASSWORD；本地默认 WEB_PORT=8788
 
-# 看最近日志
-journalctl -u xiaoliangkou-canteen -n 50 --no-pager
+# 可选：准备 AI / PushPlus 配置；不配置也能启动，只是对应功能会禁用
+cp config/ai.example.json config/ai.json
+cp config/notify.example.json config/notify.json
 
-# 重启服务
-systemctl restart xiaoliangkou-canteen
+docker compose up -d --build
+
+# 首次从仓库里的旧数据导入菜单和订单
+docker compose exec -T api node dist/scripts/migrate-legacy.js
+
+# 按 .env 里的端口访问
+# http://localhost:8788/
+# http://localhost:8788/kitchen
+# http://localhost:8788/test
 ```
 
-本机也可以用 Workbench CLI 直接执行，例如：
+- `docker compose` 以仓库根目录的 `docker-compose.yml` 为准；`WEB_PORT` 控制浏览器访问端口。
+- `.env`、`config/notify.json`、`config/ai.json` 都不会进入 Git，也不会打进镜像。
+- 上传图片存于 `xiaoliangkou-v4_uploads` volume，数据库存于 `xiaoliangkou-v4_pgdata`。
+- 如果不想使用仓库里的旧订单/菜单数据，把 `LEGACY_DATA_DIR` 指向空目录并跳过迁移命令即可（新库没有默认菜单种子，需要自行导入或创建菜品）。
+- 本地前端也可单独运行：`cd frontend && npm install && npm run dev`，Vite 会把 `/api`、`/uploads` 代理到 `http://localhost:3000`。后端单独运行方式见 [backend/README.md](<backend/README.md>)。
 
-```powershell
-workbench exec -i i-2ze13xzzreww2c7c48vg -r cn-beijing --command "systemctl status xiaoliangkou-canteen"
-```
+## 测试
 
-### 备份云端数据
+在本轮交付中实际执行并通过：
+
+- **后端集成测试 10/10**（真实 PostgreSQL，随机 schema）：健康检查、旧数据迁移/幂等/订单号序列、菜单与分类、订单状态机与并发唯一、图片上传/替换/删除清理、PushPlus 各触发点、SSE、历史保留、AI mock 成功/失败/超时/限流。
+- **前端类型检查**：`npm run typecheck` 通过。
+- **真实数据库浏览器 E2E**：旧单完成与清空、点餐下单 #1002、接单页 SSE 驱动状态、点餐页庆祝、新增菜品（图片/配料/188 千卡/2 个步骤）并 SSE 同步到点餐详情、`/test` 零 API 请求、390/1440 视口无横向溢出、页面控制台/网络错误为 0。
+- **生产验证**：真实 DeepSeek 生成（配料/热量/步骤）、图片上传/读取/删除、`/` `/kitchen` `/test` 与 API 公网 200、生产只读浏览器检查、数据库与图片 volume 备份。
+- 后端测试命令和数据库环境变量见 [backend/README.md](<backend/README.md>)。
+
+## 生产部署（当前）
+
+| 项目 | 值 |
+| --- | --- |
+| 云服务器 | 阿里云 ECS `i-2ze13xzzreww2c7c48vg`（cn-beijing），Alibaba Cloud Linux 3 |
+| 部署目录 | `/opt/xiaoliangkou-v4` |
+| Compose 项目 | `xiaoliangkou-v4` |
+| 公网入口 | `http://39.96.217.54:8787`（TCP 8787） |
+| 镜像 | `xiaoliangkou-api:v4.0.0`、`xiaoliangkou-web:v4.0.0` |
+| 数据库 | PostgreSQL 16（volume `xiaoliangkou-v4_pgdata`） |
+| 图片 | volume `xiaoliangkou-v4_uploads` |
+| 配置 | `/opt/xiaoliangkou-v4/config/{notify,ai}.json`（容器内以 UID 1000 只读挂载） |
+| 迁移数据 | 分类 5、菜品 18、订单 1（#1006 已完成）、nextNumber=1007，已核对与旧系统一致 |
+| 旧系统 | `/opt/xiaoliangkou-canteen` 与 systemd 服务仍在盘上，但 **已停止并禁用开机自启** |
+| 旧系统备份 | `/opt/legacy-backups/xiaoliangkou-v2-*.tar.gz` |
+| v4 基线备份 | `/opt/legacy-backups/xiaoliangkou-v4-db-20261219-152255.dump`、`xiaoliangkou-v4-uploads-20261219-152255.tar.gz` |
+
+常用命令：
 
 ```bash
-cp /opt/xiaoliangkou-canteen/data/orders.json /tmp/orders-backup-$(date +%F).json
-cp /opt/xiaoliangkou-canteen/data/menu.json /tmp/menu-backup-$(date +%F).json
+cd /opt/xiaoliangkou-v4
+docker compose ps
+docker compose logs -f api
+docker compose logs -f web
+docker compose restart api
 ```
 
-需要长期保留时，把备份文件下载到自己电脑存档即可。
+更新代码时，把新源码放到 `/opt/xiaoliangkou-v4`，执行 `docker compose build api web && docker compose up -d`。不要执行 `docker compose down -v`，否则会删除数据库和图片 volume。完整的备份、恢复、回滚、域名切换步骤见 [部署与运维手册](<docs/v4-deployment-runbook.md>)。
 
-### 重置云端数据
+## 配置说明
 
-只有在确认不要旧数据时才这样做。停止服务、删除对应文件、再启动：
+### PushPlus
 
-```bash
-systemctl stop xiaoliangkou-canteen
-rm /opt/xiaoliangkou-canteen/data/orders.json
-systemctl start xiaoliangkou-canteen
-```
-
-- 删除 `orders.json`：订单号会重新从 `#1001` 开始。
-- 删除 `menu.json`：菜单会从 18 道默认菜重新生成，之前的菜品和分类修改会丢失。
-
-### 更新云端代码
-
-把新的 `server.js`、`menu-store.js`、`notify.js`、`public/` 和 `README.md` 覆盖到 `/opt/xiaoliangkou-canteen/`，**保留 `data/` 和 `config/notify.json`**，然后执行 `systemctl restart xiaoliangkou-canteen`。
-
-## 点餐页：给女朋友的那一页
-
-- `/` 独立打开，没有厨房按钮、没有接单操作。
-- 搜索、分类、收藏三种找菜方式；收藏保存在当前手机浏览器。
-- 每张菜卡可以做数量加减；底部购物条随时显示已选份数和预计时间。
-- 提交前可以选择备注和开饭时间；如果当前已经有一单在制作，会改成「加菜」并合并到这一单。
-- 当前订单会显示已下单、已接单、烹饪中、开饭四个阶段；只有待接单时可以取消。
-- 开饭时会出现庆祝弹层；上次完成的订单可以照旧再来一份，已删除的菜会被跳过并提示。
-
-桌面端效果：
-
-![桌面端点餐页](screenshots/order-desktop.png)
-
-## 接单页：给你的后厨操作台
-
-- `/kitchen` 独立打开，深色工单风格；顶部有连接状态和「去点餐页」链接。
-- 接单 Tab：待处理小票、接单 / 开始做饭 / 开饭 / 今天做不了、备注、时间和份数、历史记录。
-- 菜单管理 Tab：菜品新增、编辑、删除；分类新增、改名换 emoji、删除。删除有菜品的分类会被服务端拒绝，并显示原因。
-- 菜单改动会实时同步到点餐页；菜品表单包含名称、emoji、分类、描述、标签、分钟、难度和渐变配色。
-- 本版本不做售罄/上下架状态。
-
-## 产品演示页（/test）
-
-地址：**<http://www.ghfspark.cn:8787/test>**
-
-- 专门用来给别人展示系统：点餐页、接单页并排出现，页面内自带四个工作状态的步骤条。
-- 观众可以当场点菜、发送给大厨、在接单页接单 / 开始做饭 / 开饭，点餐页会同步出现进度和庆祝画面。
-- 演示只使用浏览器内存里的四个示例菜品，**不调用 `/api/`、不连接真实订单或菜单，也不含消息管理**；刷新后全部重置。
-- 页面顶部还有两端的真实界面预览，底部有菜单管理真实截图；手机和桌面端都适配。
-- 这个页面设置了 `noindex`，适合把链接直接发给朋友看，不会被搜索引擎当成正式入口。
-
-<p>
-  <img src="screenshots/test-page-mobile.png" width="34%" alt="产品演示页手机端">
-</p>
-
-[查看产品演示页桌面版长图](<screenshots/test-page-desktop.png>)
-
-## 微信消息推送（PushPlus）
-
-云端已经接入 PushPlus 微信推送，使用两份独立的 token，把不同事件发给对应的人：
-
-- **厨房微信**：收到「新订单」「她又加菜啦」「她取消了订单」。
-- **点餐微信**：收到「大厨接单啦」「开始做饭啦」「开饭啦」「大厨取消了订单」。
-
-消息里会带上菜品、数量、备注、希望开饭时间，以及打开对应页面的链接（厨房页 `/kitchen`，点餐页 `/`）。
-
-### 开通步骤
-
-1. 用微信打开 <https://www.pushplus.plus>，微信扫码登录并关注 PushPlus 服务号。
-2. 按网站提示完成**实名认证**。PushPlus 从 2024 年起要求发送消息的账号完成实名，未实名无法调用发送接口。
-3. 在 PushPlus 里创建一个**消息 token**（推荐，可以单独删除和更换；也可以直接复制「用户 token」）。把 token 当作发消息的密码保管。
-4. 你们两个各注册一个账号，分别拿到厨房 token 和点餐 token。把两个 token 填到云端配置文件 `/opt/xiaoliangkou-canteen/config/notify.json`：
+`config/notify.json`：
 
 ```json
 {
-  "publicBaseUrl": "http://www.ghfspark.cn:8787",
+  "publicBaseUrl": "http://39.96.217.54:8787",
   "pushplus": {
     "enabled": true,
-    "tokens": {
-      "kitchen": "这里填厨房的 token",
-      "customer": "这里填点餐的 token"
-    }
+    "tokens": { "kitchen": "", "customer": "" }
   }
 }
 ```
 
-5. 填好后执行 `systemctl restart xiaoliangkou-canteen`。
+当前线上**厨房 token 已配置、点餐 token 未配置**（`/api/notify/status` 可查，不返回 token）。模板：[config/notify.example.json](<config/notify.example.json>)。
 
-配置文件放在 `config/` 下，不在 `public/` 里，不会被网页直接访问；云端文件权限建议保持 `600`、属主 `canteen:canteen`。模板见 [config/notify.example.json](<config/notify.example.json>)。
+### DeepSeek AI
 
-可以在服务器上查看通知是否配置成功（不会返回 token 本身）：
+`config/ai.json`：
 
-```bash
-curl -s http://127.0.0.1:8787/api/notify/status
+```json
+{
+  "provider": "deepseek",
+  "enabled": true,
+  "baseUrl": "https://api.deepseek.com",
+  "model": "deepseek-flash",
+  "apiKey": "",
+  "timeoutMs": 20000
+}
 ```
 
-PushPlus 的微信渠道限制以官方文档为准：实名用户每天约 200 次请求、每分钟 5 次。具体见 [发送消息接口限制](https://www.pushplus.plus/doc/help/limit.html) 和 [消息接口文档](https://www.pushplus.plus/doc/guide/api.html)。发送失败不会影响下单和厨房流程，失败信息会写进 `journalctl -u xiaoliangkou-canteen` 的日志里。
+当前线上已配置并启用，模型 `deepseek-flash`。模板：[config/ai.example.json](<config/ai.example.json>)。密钥只保存在服务器，前端和仓库中都没有。
 
-## 本机版（备用）
-
-电脑版仍然保留，适合断网时演示或开发调试。本机版和云端的数据**不互通**。
-
-电脑需要 Node.js 18 或更高版本：
-
-1. 双击项目里的 `start.bat`。
-2. 会弹出一个黑色窗口，通常会自动用默认浏览器打开 `http://localhost:8787`；如果没有自动打开，手动访问这个地址即可。
-3. 接单页是本机的 `http://localhost:8787/kitchen`。
-4. 黑色窗口不要关，关了本机食堂就停止营业。
-
-本机手机访问：手机和电脑连接同一个 Wi-Fi，在手机浏览器里输入启动窗口打印的地址，例如 `http://192.168.1.144:8787`。第一次启动时 Windows 防火墙可能弹窗，选择「允许访问」。
-
-## 当前版本的边界
-
-- **没有访问口令**：只要知道地址，任何人都能打开点餐页，也能打开 `/kitchen` 查看订单、修改或删除菜单、清空历史。因为现在服务在公网上，强烈建议下一步给两个页面加一个只属于你们两人的访问口令。
-- **目前是 HTTP**：域名已绑定，但还没有配置 HTTPS 证书，也没有监听 80/443，所以访问地址仍然带 `:8787` 端口；浏览器里可能会显示“不安全”。
-- **微信推送依赖 PushPlus**：它是微信消息，不是手机系统通知；消息可能被折叠，不能保证每次都响铃。PushPlus 服务异常或 token 失效时，页面内实时状态仍然正常。
-- **只保留一个进行中的订单**：适合两个人一顿饭的节奏，不支持同时开多桌。
-- **不做售罄/上下架**：菜品只有新增、编辑、删除；菜多了以后可以再加供应状态。
-- **目前是手机网页版**：尚未打包成微信小程序。当前界面和数据层适合之后直接包成小程序或做成 PWA。
-- **依赖云服务器和 8787 端口**：服务器停机、服务停止，或者阿里云安全组规则关闭，都会导致打不开。
-
-## 下一阶段可以加
-
-- **访问口令**：保护点餐页和 `/kitchen`，避免别人看到订单或改菜单。
-- HTTPS（域名已绑定；需要开放 80/443 并配置证书，就能去掉 `:8787`）。
-- 手机系统级推送（不依赖微信/PushPlus，例如服务端 Web Push 或专用推送 App）。
-- 订单修改：已接单后修改备注、开饭时间或减菜。
-- 菜谱步骤、食材清单、购物清单。
-- 纪念日菜单、照片记录之类的仪式感功能。
-
-## 技术说明
-
-- **运行零 npm 依赖**：Node.js 内置 HTTP 服务、文件存储和 Server-Sent Events 实时推送；前端是原生 HTML/CSS/JS，没有构建步骤。
-- 实时同步使用 SSE（`/api/events`）：订单变更发 `orders` 事件，菜单/分类变更发 `menu` 事件。
-- 菜单运行时数据由 `menu-store.js` 负责，首次从种子生成，之后持久化；菜单接口在 `server.js` 中。
-- `/test` 展示页由 `test.html`、`test.css`、`test.js` 实现，完全在前端内存里模拟，不调用 API，也不写入订单或菜单文件；展示用的真实界面截图放在 `public/showcase/`。
-- 微信通知通过 PushPlus 的 HTTPS 接口发送，不需要安装额外 npm 包。
-- 订单数据只保存在本机或自己服务器上；开启微信推送后，会把菜名、备注、状态和订单链接发送给 PushPlus 用于下发微信消息。
-- 开发规格在 [docs/v2-spec.md](<docs/v2-spec.md>)。
+## 仓库结构
 
 ```text
-小两口食堂/
-├─ start.bat                    双击启动本机版
-├─ server.js                    本地/云端服务、订单和菜单接口、SSE 推送
-├─ menu-store.js                菜单与分类的运行时存储和校验
-├─ notify.js                    微信推送事件与 PushPlus 发送
-├─ config/notify.example.json   微信推送配置模板
-├─ docs/v2-spec.md              v2.0 开发规格
-├─ public/
-│  ├─ index.html                独立点餐页结构
-│  ├─ order.css                 点餐页样式
-│  ├─ order.js                  点餐页交互
-│  ├─ kitchen.html              独立接单/厨房页结构
-│  ├─ kitchen.css               接单页样式
-│  ├─ kitchen.js                接单页与菜单管理交互
-│  ├─ test.html                 产品演示页结构
-│  ├─ test.css                  产品演示页样式
-│  ├─ test.js                   展示页纯前端模拟交互
-│  ├─ showcase/                 展示页使用的真实界面截图
-│  ├─ menu.json                 18 道默认菜种子
-│  └─ favicon.svg
-├─ data/
-│  ├─ orders.json               订单数据
-│  └─ menu.json                 菜单运营数据（首次启动生成）
-├─ screenshots/                 点餐页、接单页、菜单管理和展示页截图
-└─ README.md
+backend/                       Node/TypeScript/PostgreSQL 后端
+  Dockerfile
+  src/
+  tests/integration.test.ts
+  README.md
+frontend/                      React/Vite/TypeScript 前端
+  Caddyfile
+  Dockerfile
+  public/                      test.html、test.css、test.js、showcase 图片
+  src/
+    pages/OrderPage.tsx        点餐页
+    pages/order/               点餐页组件
+    pages/KitchenPage.tsx      接单/菜单管理页
+    pages/kitchen/             接单页组件
+    styles/                    两套页面样式和共享基础样式
+  README.md
+docker-compose.yml             v4 编排
+.env.example                   环境变量模板（不提交实际 .env）
+config/
+  notify.example.json          PushPlus 模板
+  ai.example.json              DeepSeek AI 模板
+docs/
+  prd-v3-dish-details.md       菜品详情/AI PRD
+  v4-fullstack-architecture.md 技术设计与实施结果
+  v4-deployment-runbook.md     ECS 部署、备份、回滚、ICP 说明
+data/                          旧 v2 JSON 数据快照（保留，新系统运行期不再使用）
+public/                        v2 页面文件（历史归档）
+server.js / menu-store.js / notify.js   v2 旧代码（历史归档，不参与 v4 运行）
 ```
+
+**v2 旧代码如何处理**：v4 完全运行在 `backend/`、`frontend/`、`docker-compose.yml`；根目录旧 `server.js`、`menu-store.js`、`notify.js`、`public/` 只作为历史归档保留，便于对照旧行为或回滚。旧的 `data/` 被本地 Compose 用来做迁移数据源，不会在运行期被 v4 修改。
+
+## 已知边界与后续
+
+- **域名 ICP**：`www.ghfspark.cn` 目前被阿里云返回 403（Non-compliance ICP Filing）；需要账号侧完成备案，代码无法绕过。
+- **没有访问控制**：点餐、接单、菜单管理、AI、上传都在公网地址上，建议后续加共享口令/登录、后台权限和更严格的限流。
+- **PushPlus 点餐方 token 缺失**：厨房通知可用，点餐方（收到接单/开饭）通知目前不会发到这个角色；补 token 后即可启用。
+- **目前仅 HTTP**：未监听 80/443、未配置 HTTPS 证书；域名备案与安全组放行后再切换。
+- **AI 依赖外部服务**：DeepSeek 不可用时，手动填写、订单、菜单、图片和实时同步都不受影响。
+- **单活动订单**：同一时间只允许一个进行中订单，符合两人一顿饭的节奏。
+- **不含售罄**：当前明确不做售罄/上下架状态。
+
+## 相关文档
+
+- [部署与运维手册](<docs/v4-deployment-runbook.md>)
+- [v4 架构设计与实施结果](<docs/v4-fullstack-architecture.md>)
+- [菜品详情与 AI PRD](<docs/prd-v3-dish-details.md>)
+- [前端 README](<frontend/README.md>)
+- [后端 README](<backend/README.md>)

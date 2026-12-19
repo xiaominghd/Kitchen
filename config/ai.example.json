@@ -1,0 +1,8 @@
+{
+  "provider": "deepseek",
+  "enabled": true,
+  "baseUrl": "https://api.deepseek.com",
+  "model": "deepseek-flash",
+  "apiKey": "",
+  "timeoutMs": 20000
+}
