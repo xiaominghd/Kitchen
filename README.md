@@ -99,6 +99,7 @@ docker compose exec -T api node dist/scripts/migrate-legacy.js
 - **生产验证**：真实 DeepSeek 生成（简介/配料/热量）、图片上传/读取/删除、`/` `/kitchen` `/test` 与 API 公网 200、生产只读浏览器检查、数据库与图片 volume 备份。
 - **v4.1.0 上线验证（2026-12-19 22:56）**：生产 schema 升至 2，旧订单归入 `home`；后厨管理密码已设置并创建 1 个长期码；公网入口页选桌、长期码点餐、`/history` 显示 #1006、后厨密码登录、访问码页显示长期码、退出登录和 `/test` 均通过真实浏览器验证；手机 390px 无横向溢出，控制台错误 0。
 - **v4.2.0 上线验证（2026-12-20 09:29）**：生产菜单响应不再包含 `steps`；点餐详情显示“简介”且没有“制作方法”；后厨菜品表单只有“简介、配料与热量”；真实 DeepSeek 生成返回简介/配料/热量并在表单中填入新简介（未保存）；浏览器控制台错误 0。
+- **v4.3.0 上线验证（2026-12-20 11:45）**：生产点餐页有头部“AI 帮我选”按钮和右下角悬浮 logo，悬浮 logo 可打开推荐弹层；真实 DeepSeek 按“想吃低卡的简餐”推荐 3 个当前菜单菜品；推荐后自动打开确认页并显示 AI 说明与理由；未提交测试订单；数据保持 5 分类/18 菜品/1 订单；390px 本地验证无横向溢出，生产浏览器控制台错误 0。
 - **多智能体 QA（2026-12-19）**：4 个独立智能体覆盖浏览器、API/DB、前端无障碍与生产审计；修复 2 个 P1、应用层 P2 与多项 P3 后发布 v4.0.1。问题、修复、验证证据和遗留风险见 [QA 修复报告](<docs/v4-qa-report-20261219.md>)。
 - 后端测试命令和数据库环境变量见 [backend/README.md](<backend/README.md>)。
 
@@ -110,7 +111,7 @@ docker compose exec -T api node dist/scripts/migrate-legacy.js
 | 部署目录 | `/opt/xiaoliangkou-v4` |
 | Compose 项目 | `xiaoliangkou-v4` |
 | 公网入口 | `http://39.96.217.54:8787`（TCP 8787） |
-| 镜像 | `xiaoliangkou-api:v4.2.0`、`xiaoliangkou-web:v4.2.0`（旧 `v4.1.0`、`v4.0.0` 保留用于回滚） |
+| 镜像 | `xiaoliangkou-api:v4.3.0`、`xiaoliangkou-web:v4.3.0`（旧 `v4.2.0`、`v4.1.0`、`v4.0.0` 保留用于回滚） |
 | 访问控制 | 后厨管理密码已设置；默认地方“小两口食堂”已有 1 个长期码（不写入仓库）；点餐需要访问码 |
 | 数据库 | PostgreSQL 16（volume `xiaoliangkou-v4_pgdata`） |
 | 图片 | volume `xiaoliangkou-v4_uploads` |
@@ -121,6 +122,7 @@ docker compose exec -T api node dist/scripts/migrate-legacy.js
 | v4 基线备份 | `/opt/legacy-backups/xiaoliangkou-v4-db-20261219-152255.dump`、`xiaoliangkou-v4-uploads-20261219-152255.tar.gz` |
 | v4.1.0 上线前备份 | `/opt/legacy-backups/xiaoliangkou-v4-{db,uploads,config,source}-20261219-225243.*`（数据库/图片/配置/源码） |
 | v4.2.0 上线前备份 | `/opt/legacy-backups/xiaoliangkou-v4-{db,uploads,config,source}-20261220-092613.*`（数据库/图片/配置/源码） |
+| v4.3.0 上线前备份 | `/opt/legacy-backups/xiaoliangkou-v4-{db,uploads,config,source}-20261220-114319.*`（数据库/图片/配置/源码） |
 
 常用命令：
 
