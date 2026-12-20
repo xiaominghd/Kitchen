@@ -27,7 +27,7 @@ export interface HistoryPanelProps {
   onOpenRecord: (order: Order) => void;
 }
 
-/** 后厨记录：从接单主屏挪到独立标签页，接单时只看见现在的这一单 / 几单。 */
+/** 历史订单：从接单主屏挪到独立标签页，接单时只看见现在的这一单 / 几单。 */
 export function HistoryPanel({
   orders,
   hidden = false,
@@ -54,7 +54,7 @@ export function HistoryPanel({
 
   let historySummary: string;
   if (historyOrders.length === 0) {
-    historySummary = '还没有历史记录。';
+    historySummary = '还没有历史订单。';
   } else if (historyOrders.length > HISTORY_LIMIT) {
     historySummary = `共 ${historyOrders.length} 单，显示最近 ${HISTORY_LIMIT} 单。`;
   } else {
@@ -64,18 +64,26 @@ export function HistoryPanel({
   const askClearHistory = async () => {
     if (historyBusyRef.current || refreshingRef.current) return;
 
-    const historyCount = ordersRef.current.filter(
+    const historyOrdersNow = ordersRef.current.filter(
       (order) => !isActiveStatus(order.status)
-    ).length;
+    );
+    const historyCount = historyOrdersNow.length;
     if (historyCount === 0) {
-      pushToast('还没有历史记录可以清空。', 'info');
+      pushToast('还没有历史订单可以清空。', 'info');
       return;
     }
+    const historyPhotoCount = historyOrdersNow.reduce(
+      (total, order) =>
+        total + (Array.isArray(order.photos) ? order.photos.length : 0),
+      0
+    );
 
     const confirmed = await askConfirm({
-      title: '清空厨房记录？',
-      text: '只会清掉已经开饭和已取消的历史订单，正在进行的订单不受影响。',
-      okText: '清空记录',
+      title: '清空历史订单？',
+      text: `会删除 ${historyCount} 单历史订单，以及其中的用餐记录、评分、文字${
+        historyPhotoCount > 0 ? `和 ${historyPhotoCount} 张照片` : ''
+      }；点餐端也会看不到，且无法恢复。`,
+      okText: '清空历史订单',
       cancelText: '再想想',
       danger: true
     });
@@ -89,7 +97,7 @@ export function HistoryPanel({
       if (Array.isArray(result?.orders)) {
         onOrdersApplied(result.orders, 'local', result.serverTime);
       }
-      pushToast('历史记录已经清空。', 'success');
+      pushToast('历史订单和用餐记录已清空。', 'success');
     } catch (error) {
       pushToast(describeError(error, '清空失败，请再试一次。'), 'error');
       if (isMissingOrConflictError(error)) {
@@ -127,7 +135,7 @@ export function HistoryPanel({
         <section className="k-block" aria-labelledby="historyTitle">
           <div className="k-block-head">
             <div>
-              <h2 id="historyTitle">厨房记录</h2>
+              <h2 id="historyTitle">历史订单</h2>
               <p>{historySummary}</p>
             </div>
             <div className="k-history-head-actions">
@@ -147,7 +155,7 @@ export function HistoryPanel({
                 data-testid="clear-history"
                 disabled={anyBusy || historyOrders.length === 0}
               >
-                {historyBusy ? '清空中…' : '清空记录'}
+                {historyBusy ? '清空中…' : '清空历史'}
               </button>
             </div>
           </div>
@@ -197,7 +205,7 @@ export function HistoryPanel({
                         {order.title ? (
                           <span className="k-history-order-title">{order.title}</span>
                         ) : null}
-                        <span>{itemsSummary || '（没有菜品记录）'}</span>
+                        <span>{itemsSummary || '（没有菜品）'}</span>
                       </div>
                       <div className="k-history-meta">
                         {formatDateTime(when)}
@@ -212,7 +220,7 @@ export function HistoryPanel({
                           onClick={() => onOpenRecord(order)}
                           data-testid={`history-record-${order.id}`}
                         >
-                          <Icon name="book" /> 用餐记录
+                          <Icon name="camera" /> 用餐记录
                         </button>
                       ) : null}
                     </div>
@@ -222,7 +230,7 @@ export function HistoryPanel({
               })
             ) : (
               <div className="k-history-empty">
-                已经开饭或取消的订单会记在这里。
+                已经开饭或取消的订单会显示在这里。
               </div>
             )}
           </div>

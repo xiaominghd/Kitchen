@@ -6,6 +6,7 @@ import {
 } from 'react';
 import type { CSSProperties } from 'react';
 import type { Order } from '../../types';
+import { hasMealRecord } from '../../lib/orderRecord';
 import {
   CELEBRATE_COLORS,
   timeWord
@@ -247,10 +248,12 @@ interface ConfettiPiece {
 
 export function Celebration({
   order,
-  onDismiss
+  onDismiss,
+  onRecord
 }: {
   order: Order;
   onDismiss: () => void;
+  onRecord?: () => void;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
   const dismissRef = useRef(onDismiss);
@@ -335,14 +338,26 @@ export function Celebration({
             );
           })}
         </div>
-        <button
-          className="btn btn-primary"
-          type="button"
-          onClick={onDismiss}
-          data-testid="celebration-dismiss-button"
-        >
-          来啦来啦
-        </button>
+        <div className="celebrate-actions">
+          <button
+            className="btn btn-primary"
+            type="button"
+            onClick={onDismiss}
+            data-testid="celebration-dismiss-button"
+          >
+            来啦来啦
+          </button>
+          {onRecord ? (
+            <button
+              className="btn btn-soft"
+              type="button"
+              onClick={onRecord}
+              data-testid="celebration-record-button"
+            >
+              <Icon name="camera" /> {hasMealRecord(order) ? '编辑记录' : '写用餐记录'}
+            </button>
+          ) : null}
+        </div>
       </div>
     </div>
   );

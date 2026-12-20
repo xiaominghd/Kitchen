@@ -94,7 +94,13 @@ export default function CartSheet({
         <div className="sheet-grip" aria-hidden="true" />
         <header className="sheet-head">
           <div>
-            <h2 id="sheetTitle">{mode === 'add' ? '再加几道' : '确认这一单'}</h2>
+            <h2 id="sheetTitle">
+              {mode === 'add'
+                ? activeOrder
+                  ? `再加几道 · #${activeOrder.number}`
+                  : '再加几道'
+                : '确认这一单'}
+            </h2>
           </div>
           <button
             className="icon-btn"

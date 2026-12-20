@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import type { Order } from '../../types';
 import { orderPhotos } from '../../lib/orderRecord';
+import { PhotoWithRetry } from '../../components/PhotoWithRetry';
 import { trapTabKey, useDialogMount, useEscapeKey } from './hooks';
 import { Icon } from './icons';
 
@@ -112,13 +113,16 @@ export function KitchenOrderRecordSheet({
           ) : null}
 
           {photos.length > 0 ? (
-            <div className="k-record-photos" aria-label="用餐照片">
+            <div
+              className={`k-record-photos${photos.length === 2 ? ' is-two-up' : ''}`}
+              aria-label="用餐照片"
+            >
               {photos.map((photo) => (
-                <img
+                <PhotoWithRetry
                   key={photo.id}
                   src={photo.url}
                   alt="用餐照片"
-                  loading="lazy"
+                  fallbackClassName="k-record-photo-fallback"
                 />
               ))}
             </div>

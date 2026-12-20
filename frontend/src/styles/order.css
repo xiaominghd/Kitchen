@@ -2056,6 +2056,12 @@
   min-height: 46px;
 }
 
+.order-page .celebrate-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 /* --------------------------------------------------------------------------
    Toasts
    -------------------------------------------------------------------------- */
@@ -4172,37 +4178,6 @@
   height: 16px;
 }
 
-.order-page .ai-fab {
-  position: fixed;
-  right: clamp(14px, 3vw, 28px);
-  bottom: max(22px, env(safe-area-inset-bottom));
-  z-index: 55;
-  width: 52px;
-  height: 52px;
-  display: grid;
-  place-items: center;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  border-radius: 50%;
-  background: var(--green);
-  color: #fbf1dd;
-  box-shadow: 0 14px 30px -16px rgba(35, 56, 44, 0.88);
-  transition: transform 0.16s ease, background-color 0.16s ease;
-}
-
-.order-page .ai-fab:hover {
-  background: var(--green-2);
-  transform: translateY(-2px);
-}
-
-.order-page .ai-fab-mark {
-  width: 28px;
-  height: 28px;
-}
-
-.order-page .order-app.has-cart .ai-fab {
-  bottom: calc(88px + env(safe-area-inset-bottom));
-}
-
 .order-page .ai-pick-overlay {
   position: fixed;
   inset: 0;
@@ -4456,24 +4431,6 @@
   }
 }
 
-@media (max-width: 560px) {
-  .order-page .ai-fab {
-    right: 14px;
-    bottom: max(16px, env(safe-area-inset-bottom));
-    width: 48px;
-    height: 48px;
-  }
-
-  .order-page .ai-fab-mark {
-    width: 26px;
-    height: 26px;
-  }
-
-  .order-page .order-app.has-cart .ai-fab {
-    bottom: calc(84px + env(safe-area-inset-bottom));
-  }
-}
-
 /* AI 推荐结果与替换确认 */
 .order-page .ai-result {
   display: grid;
@@ -4507,6 +4464,20 @@
   font-size: 14px;
   font-weight: 600;
   line-height: 1.7;
+}
+
+.order-page .ai-result-target {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: #fff3df;
+  color: var(--ink-2);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.order-page .ai-result-target strong {
+  color: var(--green);
 }
 
 .order-page .ai-result-list {
@@ -4637,7 +4608,34 @@
 }
 
 .order-page .meal-record-sheet {
-  padding-bottom: calc(22px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-bottom: 0;
+}
+
+.order-page .meal-record-sheet > .sheet-grip,
+.order-page .meal-record-sheet > .sheet-head {
+  flex: none;
+}
+
+.order-page .meal-record-sheet > .sheet-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.order-page .meal-record-sheet > .meal-record-error {
+  flex: none;
+  margin: 0 0 10px;
+}
+
+.order-page .meal-record-sheet > .meal-record-foot {
+  flex: none;
+  margin-top: 0;
+  padding: 14px 0 calc(22px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
 }
 
 .order-page .meal-record-ref {
@@ -4651,6 +4649,18 @@
   color: var(--green);
   font-family: var(--serif);
   font-size: 15px;
+}
+
+.order-page .meal-record-items {
+  display: -webkit-box;
+  margin: 2px 0 0;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: 11.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .order-page .meal-title-head,
@@ -4675,8 +4685,8 @@
 }
 
 .order-page .meal-ai-title-btn {
-  min-height: 30px;
-  padding: 5px 10px;
+  min-height: 38px;
+  padding: 6px 11px;
   font-size: 11.5px;
 }
 
@@ -4786,12 +4796,37 @@
   object-fit: cover;
 }
 
+.order-page .meal-photo-fallback {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 12px;
+  background: #f7efdf;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.35;
+  text-align: center;
+  cursor: pointer;
+}
+
+.order-page .meal-photo-fallback span:last-child,
+.order-page .history-photo-fallback span:last-child {
+  color: var(--orange);
+}
+
 .order-page .meal-photo-remove {
   position: absolute;
-  top: -7px;
-  right: -7px;
-  width: 26px;
-  height: 26px;
+  top: -8px;
+  right: -8px;
+  width: 32px;
+  height: 32px;
   display: grid;
   place-items: center;
   padding: 0;
@@ -4897,6 +4932,26 @@
   border-radius: 9px;
   background: #f3eadb;
   object-fit: cover;
+}
+
+.history-photo-fallback {
+  display: flex;
+  width: 68px;
+  height: 68px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 4px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 9px;
+  background: #f7efdf;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 10px;
+  line-height: 1.3;
+  text-align: center;
+  cursor: pointer;
 }
 
 .history-item-actions {

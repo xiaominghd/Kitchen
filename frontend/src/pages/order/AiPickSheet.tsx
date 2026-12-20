@@ -26,6 +26,7 @@ export interface AiPickSheetProps {
   dishes: ReadonlyArray<Dish>;
   cartItemsCount: number;
   cartDishNames: ReadonlyArray<string>;
+  activeOrderNumber: number | null;
 }
 
 const EXAMPLES = [
@@ -61,7 +62,8 @@ export default function AiPickSheet({
   onApply,
   dishes,
   cartItemsCount,
-  cartDishNames
+  cartDishNames,
+  activeOrderNumber
 }: AiPickSheetProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -224,6 +226,12 @@ export default function AiPickSheet({
             >
               {result.summary}
             </p>
+            {activeOrderNumber != null ? (
+              <p className="ai-result-target" data-testid="ai-result-target">
+                {hasCart ? '替换已选后，菜会加入' : '这些菜会加入'}正在进行的订单{' '}
+                <strong>#{activeOrderNumber}</strong>
+              </p>
+            ) : null}
 
             <ul className="ai-result-list" aria-label="AI 推荐结果">
               {result.items.map((item) => (
@@ -282,7 +290,13 @@ export default function AiPickSheet({
                 onClick={handleApply}
                 data-testid="ai-apply-button"
               >
-                {hasCart ? '替换已选并去下单' : '就用这些去下单'}
+                {activeOrderNumber != null
+                  ? hasCart
+                    ? `替换已选并加入 #${activeOrderNumber}`
+                    : `加入 #${activeOrderNumber} 并去确认`
+                  : hasCart
+                    ? '替换已选并去下单'
+                    : '就用这些去下单'}
               </button>
             </div>
           </div>

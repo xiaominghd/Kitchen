@@ -149,7 +149,7 @@ export function ActiveOrderCard({
           onClick={() => onOpenRecord(order)}
           data-testid="open-meal-record"
         >
-          <Icon name="camera" /> {hasMealRecord(order) ? '用餐记录' : '记录这一顿'}
+          <Icon name="camera" /> {hasMealRecord(order) ? '编辑记录' : '写用餐记录'}
         </button>
         {order.status === 'pending' ? (
           <button

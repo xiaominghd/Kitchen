@@ -9,6 +9,7 @@ import {
 } from '../lib/freshness';
 import { useServerEvents } from '../hooks/useServerEvents';
 import { hasMealRecord, orderPhotos } from '../lib/orderRecord';
+import { PhotoWithRetry } from '../components/PhotoWithRetry';
 import MealRecordSheet from './order/MealRecordSheet';
 import { ConfirmDialog } from './order/Overlays';
 import type { ConfirmRequest } from './order/Overlays';
@@ -253,11 +254,11 @@ export default function HistoryPage({ identity }: HistoryPageProps) {
             {photos.length > 0 ? (
               <div className="history-photo-strip" aria-label="用餐照片">
                 {photos.map((photo) => (
-                  <img
+                  <PhotoWithRetry
                     key={photo.id}
                     src={photo.url}
                     alt="用餐照片"
-                    loading="lazy"
+                    fallbackClassName="history-photo-fallback"
                   />
                 ))}
               </div>
@@ -373,31 +374,6 @@ export default function HistoryPage({ identity }: HistoryPageProps) {
             </div>
           ) : (
             <>
-              {lastDone ? (
-                <section
-                  className="history-last"
-                  aria-labelledby="lastMealTitle"
-                >
-                  <div className="history-section-head">
-                    <h2 id="lastMealTitle">上次吃得不错</h2>
-                    <span>{formatDateTime(orderEndedAt(lastDone))}</span>
-                  </div>
-                  {lastDone.title ? (
-                    <p className="history-last-title">{lastDone.title}</p>
-                  ) : null}
-                  <div className="history-last-body">
-                    <p className="history-last-dishes">{itemNames(lastDone)}</p>
-                    <button
-                      className="history-reorder-btn is-primary"
-                      type="button"
-                      onClick={() => reorder(lastDone)}
-                    >
-                      <Icon name="refresh" /> 照旧来一份
-                    </button>
-                  </div>
-                </section>
-              ) : null}
-
               <section
                 className="history-list-section"
                 aria-labelledby="allHistoryTitle"

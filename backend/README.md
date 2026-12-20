@@ -196,7 +196,7 @@ npm run migrate:legacy
 - 响应中的菜名、emoji、分钟数为下单快照；菜品之后被改名/删除不影响历史订单
 - 订单响应新增 `tableId`；`listOrders` 关联出 `tableName`。点餐会话没有权限访问别桌的订单，按 `ORDER_NOT_FOUND` 处理
 - 每单包含 `title`、`rating`、`review`、`photos`（`{id,url}`）；旧订单默认空标题、无评分、空文字和空照片
-- 订单名称/评分/文字/照片只允许点餐方在自己桌上的订单里修改；已取消订单不能再改（`ORDER_CANCELLED`，409）。后厨可通过小票或厨房记录只读查看
+- 订单名称/评分/文字/照片只允许点餐方在自己桌上的订单里修改；已取消订单不能再改（`ORDER_CANCELLED`，409）。后厨可通过小票或历史订单页只读查看
 - 订单名称 ≤30 字（换行折叠为空格），评分 1–5 或 null，文字 ≤300 字，照片最多 6 张；错误码 `BAD_ORDER_TITLE`、`BAD_ORDER_RATING`、`BAD_ORDER_REVIEW`、`BAD_ORDER_RECORD`、`PHOTO_LIMIT`（409）、`PHOTO_NOT_FOUND`（404）
 - 清空历史时删除历史订单对应的用餐照片文件；自动保留 400 条历史时的旧照片文件目前不做回收（best-effort）
 - 订单号序列在创建成功前不会因“已有活动单”冲突而消耗

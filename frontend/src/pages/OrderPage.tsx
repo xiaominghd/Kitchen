@@ -813,6 +813,12 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
     [orders, recordOrderId]
   );
 
+  useEffect(() => {
+    if (recordOrder?.status === 'cancelled') {
+      setRecordOrderId(null);
+    }
+  }, [recordOrder]);
+
   const filteredDishes = useMemo(() => {
     if (!menu) return [];
     const terms = filter.query
@@ -1303,7 +1309,7 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
     pushToast(
       skipped > 0
         ? `AI 选好了菜，有 ${skipped} 道菜这次没加进来。`
-        : `AI 选好了 ${picked.length} 道菜，已经加进来了。`,
+        : `AI 选好了 ${picked.length} 道菜，已经放进已选。`,
       'heart',
       4200
     );
@@ -2027,6 +2033,7 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
             dishes={menu?.dishes ?? []}
             cartItemsCount={cartItemsCount}
             cartDishNames={cartLines.map((line) => line.dish.name)}
+            activeOrderNumber={activeOrder?.number ?? null}
           />
         ) : null}
 
@@ -2035,6 +2042,11 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
             key={celebration.id}
             order={celebration}
             onDismiss={() => setCelebration(null)}
+            onRecord={() => {
+              const orderId = celebration.id;
+              setCelebration(null);
+              setRecordOrderId(orderId);
+            }}
           />
         ) : null}
 
@@ -2050,19 +2062,6 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
         ) : null}
 
         <ToastStack toasts={toasts} onDismiss={dismissToast} />
-
-        {!aiPickDisabled && !anyModal ? (
-          <button
-            className="ai-fab"
-            type="button"
-            onClick={handleOpenAiPick}
-            aria-label="AI 帮我选菜"
-            title="AI 帮我选"
-            data-testid="ai-fab"
-          >
-            <AiMark className="ai-fab-mark" />
-          </button>
-        ) : null}
       </div>
     </div>
   );

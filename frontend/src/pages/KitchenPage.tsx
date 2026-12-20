@@ -74,6 +74,8 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
   const [sheet, setSheet] = useState<SheetState | null>(null);
   const [dishDetail, setDishDetail] =
     useState<KitchenDishDetailTarget | null>(null);
+  const [returnDishDetail, setReturnDishDetail] =
+    useState<KitchenDishDetailTarget | null>(null);
   const [recordOrderId, setRecordOrderId] = useState<string | null>(null);
   const recordOrder = recordOrderId
     ? orders.find((order) => order.id === recordOrderId) ?? null
@@ -351,7 +353,11 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
 
   useDocumentTitle(stats.pending, stats.active);
 
-  const modalOpen = sheet !== null || confirm !== null;
+  const modalOpen =
+    sheet !== null ||
+    confirm !== null ||
+    dishDetail !== null ||
+    recordOrder !== null;
 
   useEffect(() => {
     document.body.classList.toggle('k-body-lock', modalOpen);
@@ -455,6 +461,14 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
     setSheet({ type: 'category', category });
   };
 
+  const closeDishSheet = () => {
+    setSheet(null);
+    if (returnDishDetail) {
+      setDishDetail(returnDishDetail);
+      setReturnDishDetail(null);
+    }
+  };
+
   const handleDishSaved = (
     nextMenu: MenuSnapshot,
     name: string,
@@ -462,7 +476,7 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
     serverTime?: string
   ) => {
     applyMenu(nextMenu, serverTime);
-    setSheet(null);
+    closeDishSheet();
     pushToast(wasEdit ? `已保存：${name}` : `已添加：${name}`, 'success');
   };
 
@@ -634,7 +648,7 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
             onKeyDown={handleTabKeyDown}
           >
             <Icon name="clock" />
-            <span>记录</span>
+            <span>历史</span>
           </button>
           <button
             className={`k-tab${tab === 'menu' ? ' is-active' : ''}`}
@@ -766,8 +780,14 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
               onSyncMenu={handleSyncMenu}
               askConfirm={askConfirm}
               pushToast={pushToast}
-              onAddDish={() => void openDishSheet(null)}
-              onEditDish={(dish) => void openDishSheet(dish)}
+              onAddDish={() => {
+                setReturnDishDetail(null);
+                void openDishSheet(null);
+              }}
+              onEditDish={(dish) => {
+                setReturnDishDetail(null);
+                void openDishSheet(dish);
+              }}
               onAddCategory={() => openCategorySheet(null)}
               onEditCategory={(category) => openCategorySheet(category)}
             />
@@ -798,7 +818,7 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
           aiStatus={aiStatus}
           onRefreshAiStatus={handleRefreshAiStatus}
           askConfirm={askConfirm}
-          onClose={() => setSheet(null)}
+          onClose={closeDishSheet}
           onSaved={handleDishSaved}
           onSyncMenu={handleSyncMenu}
           suspended={confirm !== null}
@@ -822,6 +842,7 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
           categories={menu.categories}
           onClose={() => setDishDetail(null)}
           onEdit={(dish) => {
+            setReturnDishDetail(dishDetail);
             setDishDetail(null);
             void openDishSheet(null, dish);
           }}

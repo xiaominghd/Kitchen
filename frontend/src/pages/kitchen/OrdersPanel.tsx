@@ -89,7 +89,7 @@ function OrderTicket({
               data-testid={`open-record-${order.id}`}
               title="查看客人写的用餐记录"
             >
-              <Icon name="book" /> 用餐记录
+              <Icon name="camera" /> 用餐记录
             </button>
           ) : null}
         </div>
@@ -133,8 +133,10 @@ function OrderTicket({
                 data-id={item.id}
                 data-testid={`open-dish-${order.id}-${item.id}`}
               >
-                {item.name || ''}
-                <Icon name="book" />
+                <span>{item.name || ''}</span>
+                <span className="k-ticket-name-hint">
+                  <Icon name="book" /> 做法
+                </span>
               </button>
               <span className="k-ticket-min">约 {Number(item.minutes) || 10} 分钟</span>
               <span className="k-ticket-qty">× {Number(item.qty) || 1}</span>

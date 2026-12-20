@@ -8,8 +8,11 @@ import {
   orderPhotos
 } from '../../lib/orderRecord';
 import type { Order, OrderPhoto } from '../../types';
+import { PhotoWithRetry } from '../../components/PhotoWithRetry';
 import { IMAGE_ACCEPT, prepareDishImage } from '../kitchen/image';
 import { Icon } from './Icons';
+import { ConfirmDialog } from './Overlays';
+import type { ConfirmRequest } from './Overlays';
 import { useModalLayer } from './useModalLayer';
 
 interface DraftPhoto {
@@ -44,6 +47,8 @@ export default function MealRecordSheet({
   fallbackFocusSelector
 }: MealRecordSheetProps) {
   const panelRef = useRef<HTMLElement>(null);
+  const titleInputRef = useRef<HTMLInputElement>(null);
+  const aiButtonRef = useRef<HTMLButtonElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const savingRef = useRef(false);
   const imageBusyRef = useRef(false);
@@ -67,6 +72,8 @@ export default function MealRecordSheet({
   const [imageBusy, setImageBusy] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
   const [error, setError] = useState('');
+  const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(null);
+  const [aiAnnouncement, setAiAnnouncement] = useState('');
 
   useEffect(() => {
     mountedRef.current = true;
@@ -75,9 +82,42 @@ export default function MealRecordSheet({
     };
   }, []);
 
+  const savedPhotoIds = new Set(orderPhotos(order).map((photo) => photo.id));
+  const draftPhotoIds = new Set(
+    draftPhotos
+      .map((photo) => photo.id)
+      .filter((id): id is string => typeof id === 'string')
+  );
+  const photosDirty =
+    draftPhotos.some((photo) => !photo.id) ||
+    [...savedPhotoIds].some((id) => !draftPhotoIds.has(id));
+  const dirty =
+    title.trim() !== (order.title || '') ||
+    rating !== (order.rating ?? null) ||
+    review.trim() !== (order.review || '') ||
+    photosDirty;
+  const dishSummary = (Array.isArray(order.items) ? order.items : [])
+    .map(
+      (item) =>
+        `${item.name}${Number(item.qty) > 1 ? ` ×${Number(item.qty)}` : ''}`
+    )
+    .join('、');
+
   const canClose = () => !savingRef.current && !imageBusyRef.current;
   const handleClose = () => {
-    if (canClose()) onClose();
+    if (!canClose()) return;
+    if (dirty) {
+      setConfirmRequest({
+        title: '放弃未保存的用餐记录？',
+        text: '照片、评分和文字还没有保存。',
+        okText: '放弃修改',
+        cancelText: '继续编辑',
+        danger: true,
+        onOk: onClose
+      });
+      return;
+    }
+    onClose();
   };
 
   useModalLayer({
@@ -88,21 +128,55 @@ export default function MealRecordSheet({
     fallbackFocusSelector
   });
 
-  const handleAiTitle = async () => {
+  const runAiTitle = async () => {
     if (savingRef.current || imageBusyRef.current || aiBusy) return;
     setAiBusy(true);
     setError('');
+    setAiAnnouncement('');
     try {
       const result = await api.suggestOrderTitle(order.id);
       if (!mountedRef.current) return;
       setTitle(result.title);
+      setAiAnnouncement(`AI 已生成订单名称：${result.title}`);
     } catch (requestError) {
       if (mountedRef.current) {
         setError(errorMessage(requestError, 'AI 起名失败，请手动填写。'));
       }
     } finally {
-      if (mountedRef.current) setAiBusy(false);
+      if (mountedRef.current) {
+        setAiBusy(false);
+        window.requestAnimationFrame(() => {
+          if (!mountedRef.current) return;
+          const active = document.activeElement;
+          if (
+            !active ||
+            active === document.body ||
+            active === aiButtonRef.current
+          ) {
+            titleInputRef.current?.focus({ preventScroll: true });
+          }
+        });
+      }
     }
+  };
+
+  const handleAiTitle = () => {
+    if (savingRef.current || imageBusyRef.current || aiBusy) return;
+    const currentTitle = title.trim();
+    if (currentTitle) {
+      setConfirmRequest({
+        title: '用 AI 的名字替换当前名称？',
+        text: `现在叫「${currentTitle}」。`,
+        okText: '让 AI 起名',
+        cancelText: '保留当前',
+        danger: false,
+        onOk: () => {
+          void runAiTitle();
+        }
+      });
+      return;
+    }
+    void runAiTitle();
   };
 
   const handlePhotoFiles = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -238,81 +312,89 @@ export default function MealRecordSheet({
   };
 
   return (
-    <div className="sheet-layer">
-      <div
-        className="layer-backdrop"
-        aria-hidden="true"
-        onClick={handleClose}
-      />
-      <section
-        className="order-sheet meal-record-sheet"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="mealRecordTitle"
-        aria-busy={saving}
-        tabIndex={-1}
-        ref={panelRef}
-        data-testid="meal-record-sheet"
-      >
-        <div className="sheet-grip" aria-hidden="true" />
-        <header className="sheet-head">
-          <div>
-            <h2 id="mealRecordTitle">用餐记录</h2>
-          </div>
-          <button
-            className="icon-btn"
-            type="button"
-            aria-label="关闭用餐记录"
-            disabled={saving || imageBusy}
-            onClick={handleClose}
-            data-testid="meal-record-close"
-          >
-            <Icon name="close" />
-          </button>
-        </header>
-
-        <div className="sheet-body">
-          <p className="meal-record-ref">
-            订单 <strong>#{order.number}</strong>
-            {Array.isArray(order.items) && order.items.length > 0
-              ? ` · ${order.items.length} 道菜`
-              : ''}
-          </p>
-
-          <div className="sheet-field">
-            <div className="meal-title-head">
-              <label className="field-label" htmlFor="meal-record-title">
-                订单名称
-              </label>
-              <button
-                className="btn btn-soft btn-sm meal-ai-title-btn"
-                type="button"
-                onClick={() => void handleAiTitle()}
-                disabled={saving || imageBusy || aiBusy}
-                aria-busy={aiBusy}
-                data-testid="meal-ai-title"
-              >
-                {aiBusy ? (
-                  <span className="meal-ai-spinner" aria-hidden="true" />
-                ) : (
-                  <Icon name="sparkles" />
-                )}
-                {aiBusy ? '起名中…' : 'AI 起名'}
-              </button>
+    <>
+      <div className="sheet-layer">
+        <div
+          className="layer-backdrop"
+          aria-hidden="true"
+          onClick={handleClose}
+        />
+        <section
+          className="order-sheet meal-record-sheet"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="mealRecordTitle"
+          aria-busy={saving || imageBusy || aiBusy}
+          tabIndex={-1}
+          ref={panelRef}
+          data-testid="meal-record-sheet"
+        >
+          <div className="sheet-grip" aria-hidden="true" />
+          <header className="sheet-head">
+            <div>
+              <h2 id="mealRecordTitle">用餐记录</h2>
             </div>
-            <input
-              className="meal-title-input"
-              id="meal-record-title"
-              type="text"
-              maxLength={MAX_ORDER_TITLE}
-              autoComplete="off"
-              placeholder="给这一顿起个名字"
-              value={title}
-              disabled={saving}
-              onChange={(event) => setTitle(event.target.value)}
-              data-testid="meal-title-input"
-            />
-          </div>
+            <button
+              className="icon-btn"
+              type="button"
+              aria-label="关闭用餐记录"
+              disabled={saving || imageBusy}
+              onClick={handleClose}
+              data-testid="meal-record-close"
+            >
+              <Icon name="close" />
+            </button>
+          </header>
+
+          <div className="sheet-body">
+            <p className="meal-record-ref">
+              订单 <strong>#{order.number}</strong>
+              {Array.isArray(order.items) && order.items.length > 0
+                ? ` · ${order.items.length} 道菜`
+                : ''}
+            </p>
+            {dishSummary ? (
+              <p className="meal-record-items" title={dishSummary}>
+                {dishSummary}
+              </p>
+            ) : null}
+
+            <div className="sheet-field">
+              <div className="meal-title-head">
+                <label className="field-label" htmlFor="meal-record-title">
+                  订单名称
+                </label>
+                <button
+                  className="btn btn-soft btn-sm meal-ai-title-btn"
+                  type="button"
+                  ref={aiButtonRef}
+                  onClick={handleAiTitle}
+                  disabled={saving || imageBusy || aiBusy}
+                  aria-busy={aiBusy}
+                  data-testid="meal-ai-title"
+                >
+                  {aiBusy ? (
+                    <span className="meal-ai-spinner" aria-hidden="true" />
+                  ) : (
+                    <Icon name="sparkles" />
+                  )}
+                  {aiBusy ? '起名中…' : 'AI 起名'}
+                </button>
+              </div>
+              <input
+                ref={titleInputRef}
+                className="meal-title-input"
+                id="meal-record-title"
+                type="text"
+                maxLength={MAX_ORDER_TITLE}
+                autoComplete="off"
+                placeholder="给这一顿起个名字"
+                value={title}
+                disabled={saving || aiBusy}
+                onChange={(event) => setTitle(event.target.value)}
+                data-testid="meal-title-input"
+              />
+            </div>
 
           <div className="sheet-field">
             <span className="field-label">这顿吃得怎么样</span>
@@ -372,13 +454,17 @@ export default function MealRecordSheet({
               </span>
             </div>
             <div className="meal-photo-grid" data-testid="meal-photo-grid">
-              {draftPhotos.map((photo) => (
+              {draftPhotos.map((photo, index) => (
                 <div className="meal-photo-tile" key={photo.key}>
-                  <img src={photo.url} alt="用餐照片" />
+                  <PhotoWithRetry
+                    src={photo.url}
+                    alt="用餐照片"
+                    fallbackClassName="meal-photo-fallback"
+                  />
                   <button
                     className="meal-photo-remove"
                     type="button"
-                    aria-label="删除照片"
+                    aria-label={`删除第 ${index + 1} 张照片（共 ${draftPhotos.length} 张）`}
                     disabled={saving}
                     onClick={() => handleRemovePhoto(photo.key)}
                     data-testid={`meal-photo-remove-${photo.key}`}
@@ -416,35 +502,52 @@ export default function MealRecordSheet({
             </button>
           </div>
 
+          </div>
+
           {error ? (
-            <div className="form-error" role="alert" data-testid="meal-record-error">
+            <div
+              className="form-error meal-record-error"
+              role="alert"
+              data-testid="meal-record-error"
+            >
               <Icon name="info" />
               <span>{error}</span>
             </div>
           ) : null}
-        </div>
 
-        <footer className="sheet-foot meal-record-foot">
-          <button
-            className="btn btn-quiet"
-            type="button"
-            disabled={saving}
-            onClick={handleClose}
-            data-testid="meal-record-cancel"
-          >
-            取消
-          </button>
-          <button
-            className="btn btn-primary sheet-submit"
-            type="button"
-            disabled={saving || imageBusy || aiBusy}
-            onClick={() => void handleSave()}
-            data-testid="meal-record-save"
-          >
-            {saving ? '保存中…' : '保存记录'}
-          </button>
-        </footer>
-      </section>
-    </div>
+          <footer className="sheet-foot meal-record-foot">
+            <button
+              className="btn btn-quiet"
+              type="button"
+              disabled={saving || imageBusy}
+              onClick={handleClose}
+              data-testid="meal-record-cancel"
+            >
+              取消
+            </button>
+            <button
+              className="btn btn-primary sheet-submit"
+              type="button"
+              disabled={saving || imageBusy || aiBusy}
+              onClick={() => void handleSave()}
+              data-testid="meal-record-save"
+            >
+              {saving ? '保存中…' : '保存记录'}
+            </button>
+          </footer>
+        </section>
+      </div>
+
+      {confirmRequest ? (
+        <ConfirmDialog
+          request={confirmRequest}
+          onClose={() => setConfirmRequest(null)}
+        />
+      ) : null}
+
+      <p className="sr-only" role="status" aria-live="polite">
+        {aiAnnouncement}
+      </p>
+    </>
   );
 }
