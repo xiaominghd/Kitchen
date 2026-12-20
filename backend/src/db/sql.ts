@@ -95,6 +95,9 @@ CREATE TABLE IF NOT EXISTS orders (
   number integer NOT NULL UNIQUE,
   table_id text NOT NULL DEFAULT 'home' REFERENCES dining_tables(id) ON DELETE RESTRICT,
   note text NOT NULL DEFAULT '' CHECK (char_length(note) <= 200),
+  title text NOT NULL DEFAULT '' CONSTRAINT orders_title_length_check CHECK (char_length(title) <= 30),
+  rating smallint CONSTRAINT orders_rating_check CHECK (rating IS NULL OR rating BETWEEN 1 AND 5),
+  review text NOT NULL DEFAULT '' CONSTRAINT orders_review_length_check CHECK (char_length(review) <= 300),
   serve_after_minutes integer NOT NULL DEFAULT 0
     CHECK (serve_after_minutes IN (0, 30, 60, 90, 120)),
   status text NOT NULL DEFAULT 'pending'
@@ -114,6 +117,39 @@ CREATE TABLE IF NOT EXISTS orders (
 );
 
 CREATE INDEX IF NOT EXISTS orders_created_idx ON orders(created_at DESC, number DESC);
+
+-- 旧库升级：订单名称、评分和用餐记录文字。
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS title text NOT NULL DEFAULT '';
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS rating smallint;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS review text NOT NULL DEFAULT '';
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'orders_title_length_check'
+      AND conrelid = 'orders'::regclass
+  ) THEN
+    ALTER TABLE orders
+      ADD CONSTRAINT orders_title_length_check CHECK (char_length(title) <= 30);
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'orders_rating_check'
+      AND conrelid = 'orders'::regclass
+  ) THEN
+    ALTER TABLE orders
+      ADD CONSTRAINT orders_rating_check CHECK (rating IS NULL OR rating BETWEEN 1 AND 5);
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'orders_review_length_check'
+      AND conrelid = 'orders'::regclass
+  ) THEN
+    ALTER TABLE orders
+      ADD CONSTRAINT orders_review_length_check CHECK (char_length(review) <= 300);
+  END IF;
+END $$;
 
 -- 旧库升级：订单按“点餐的地方”各自允许一个活动单。
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS table_id text;
@@ -162,6 +198,16 @@ CREATE TABLE IF NOT EXISTS order_items (
 
 CREATE INDEX IF NOT EXISTS order_items_order_idx ON order_items(order_id, position, id);
 
+CREATE TABLE IF NOT EXISTS order_photos (
+  id text PRIMARY KEY,
+  order_id text NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  filename text NOT NULL,
+  position integer NOT NULL DEFAULT 0,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS order_photos_order_idx ON order_photos(order_id, position, id);
+
 CREATE SEQUENCE IF NOT EXISTS order_number_seq
   AS integer
   START WITH 1001
@@ -171,7 +217,7 @@ CREATE SEQUENCE IF NOT EXISTS order_number_seq
   CACHE 1;
 `;
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export async function migrateDatabase(pool: Pool): Promise<void> {
   const client = await pool.connect();

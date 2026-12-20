@@ -117,6 +117,12 @@ export interface OrderItem {
   qty: number;
 }
 
+export interface OrderPhoto {
+  id: string;
+  /** 需要点餐会话或后厨会话才能读取的图片地址。 */
+  url: string;
+}
+
 export interface Order {
   id: string;
   number: number;
@@ -125,6 +131,13 @@ export interface Order {
   tableName?: string;
   items: OrderItem[];
   note: string;
+  /** 订单名称，可为空；可由 AI 起名后保存。 */
+  title: string;
+  /** 1–5 星；没有评分为 null。 */
+  rating: number | null;
+  /** 简短用餐记录。 */
+  review: string;
+  photos: OrderPhoto[];
   serveAfterMinutes: ServeAfterMinutes;
   status: OrderStatus;
   createdAt: string;
@@ -168,6 +181,12 @@ export type UpdateOrderInput =
       by?: CancelledBy;
     };
 
+export interface OrderRecordUpdateInput {
+  title?: string;
+  rating?: number | null;
+  review?: string;
+}
+
 /* -------------------------------------------------------------------------- */
 /* AI                                                                          */
 /* -------------------------------------------------------------------------- */
@@ -186,6 +205,10 @@ export interface AiDishDetails {
   ingredients: DishIngredient[];
   calories: number;
   steps: string[];
+}
+
+export interface OrderTitleSuggestionResponse extends ApiSuccess {
+  title: string;
 }
 
 export interface AiRecommendation {

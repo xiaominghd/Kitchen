@@ -1,4 +1,5 @@
 import type { Order } from '../../types';
+import { hasMealRecord } from '../../lib/orderRecord';
 import {
   PROGRESS_LABELS,
   STATUS_LABEL,
@@ -21,13 +22,15 @@ export interface ActiveOrderCardProps {
   actionBusy: boolean;
   onCancel: (orderId: string) => void;
   onBrowse: () => void;
+  onOpenRecord: (order: Order) => void;
 }
 
 export function ActiveOrderCard({
   order,
   actionBusy,
   onCancel,
-  onBrowse
+  onBrowse,
+  onOpenRecord
 }: ActiveOrderCardProps) {
   const items = safeItems(order);
   const tracker =
@@ -56,6 +59,11 @@ export function ActiveOrderCard({
           <div className="order-number">
             订单 <strong>#{order.number}</strong>
           </div>
+          {order.title ? (
+            <p className="order-title" data-testid="order-title">
+              {order.title}
+            </p>
+          ) : null}
         </div>
         <span
           className={`status-badge status-${order.status}`}
@@ -134,6 +142,14 @@ export function ActiveOrderCard({
           data-testid="browse-menu-button"
         >
           <Icon name="plus" /> 继续加菜
+        </button>
+        <button
+          className="btn btn-soft btn-sm"
+          type="button"
+          onClick={() => onOpenRecord(order)}
+          data-testid="open-meal-record"
+        >
+          <Icon name="camera" /> {hasMealRecord(order) ? '用餐记录' : '记录这一顿'}
         </button>
         {order.status === 'pending' ? (
           <button

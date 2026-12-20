@@ -45,6 +45,11 @@ export interface OrderItem {
   qty: number;
 }
 
+export interface OrderPhoto {
+  id: string;
+  url: string;
+}
+
 export interface Order {
   id: string;
   number: number;
@@ -52,6 +57,10 @@ export interface Order {
   tableName?: string;
   items: OrderItem[];
   note: string;
+  title: string;
+  rating: number | null;
+  review: string;
+  photos: OrderPhoto[];
   serveAfterMinutes: number;
   status: OrderStatus;
   createdAt: string;

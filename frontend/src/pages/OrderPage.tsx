@@ -28,6 +28,7 @@ import DishDetail from './order/DishDetail';
 import CartSheet from './order/CartSheet';
 import type { CartAiPick } from './order/CartSheet';
 import AiPickSheet from './order/AiPickSheet';
+import MealRecordSheet from './order/MealRecordSheet';
 import { ActiveOrderCard } from './order/OrderRail';
 import InviteSheet from './order/InviteSheet';
 import {
@@ -344,6 +345,7 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
   const [inviteOpen, setInviteOpen] = useState(false);
   const [aiPickOpen, setAiPickOpen] = useState(false);
   const [aiPick, setAiPick] = useState<CartAiPick | null>(null);
+  const [recordOrderId, setRecordOrderId] = useState<string | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
   const [highlight, setHighlight] = useState<{
     id: string;
@@ -612,6 +614,16 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
     [clearToasts, pushToast]
   );
 
+  const handleOrderRecordUpdated = useCallback(
+    (updated: Order) => {
+      const next = ordersRef.current.map((order) =>
+        order.id === updated.id ? updated : order
+      );
+      applyOrdersData(next);
+    },
+    [applyOrdersData]
+  );
+
   const syncOrdersSilently = useCallback(async (): Promise<boolean> => {
     try {
       const data = await api.getState();
@@ -793,6 +805,13 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
     : null;
 
   const activeOrder = useMemo(() => getActiveOrder(orders), [orders]);
+  const recordOrder = useMemo(
+    () =>
+      recordOrderId
+        ? orders.find((order) => order.id === recordOrderId) ?? null
+        : null,
+    [orders, recordOrderId]
+  );
 
   const filteredDishes = useMemo(() => {
     if (!menu) return [];
@@ -846,7 +865,8 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
       confirmRequest ||
       celebration ||
       inviteOpen ||
-      aiPickOpen
+      aiPickOpen ||
+      recordOrder
   );
 
   let displayConnection: ServerConnectionState = 'connecting';
@@ -1692,6 +1712,7 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
                         actionBusy={actionBusy}
                         onCancel={askCancelOrder}
                         onBrowse={handleBrowseMenu}
+                        onOpenRecord={(order) => setRecordOrderId(order.id)}
                       />
                     ) : null}
                   </aside>
@@ -2014,6 +2035,17 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
             key={celebration.id}
             order={celebration}
             onDismiss={() => setCelebration(null)}
+          />
+        ) : null}
+
+        {recordOrder ? (
+          <MealRecordSheet
+            key={recordOrder.id}
+            order={recordOrder}
+            onClose={() => setRecordOrderId(null)}
+            onOrderUpdated={handleOrderRecordUpdated}
+            onSaved={() => pushToast('用餐记录已保存。', 'success')}
+            fallbackFocusSelector="#menuTitle"
           />
         ) : null}
 

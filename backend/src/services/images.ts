@@ -142,6 +142,7 @@ export function contentTypeForImageFilename(filename: string): ImageMime | null 
 
 export async function ensureUploadDirs(uploadDir: string): Promise<void> {
   await fs.promises.mkdir(path.join(uploadDir, 'dishes'), { recursive: true });
+  await fs.promises.mkdir(path.join(uploadDir, 'orders'), { recursive: true });
 }
 
 export async function saveDishImage(uploadDir: string, image: ParsedImage): Promise<string> {
@@ -150,6 +151,66 @@ export async function saveDishImage(uploadDir: string, image: ParsedImage): Prom
   const filePath = path.resolve(uploadDir, 'dishes', filename);
   await fs.promises.writeFile(filePath, image.buffer, { flag: 'wx' });
   return buildDishImageUrl(filename);
+}
+
+export function isValidOrderPhotoFilename(filename: string): boolean {
+  return filename === path.basename(filename) && IMAGE_FILE_PATTERN.test(filename);
+}
+
+export function orderPhotoFilePath(uploadDir: string, filename: string): string | null {
+  if (!isValidOrderPhotoFilename(filename)) return null;
+  return path.resolve(uploadDir, 'orders', filename);
+}
+
+export async function saveOrderPhoto(uploadDir: string, image: ParsedImage): Promise<string> {
+  await ensureUploadDirs(uploadDir);
+  const filename = `photo_${crypto.randomUUID()}.${image.extension}`;
+  const filePath = path.resolve(uploadDir, 'orders', filename);
+  await fs.promises.writeFile(filePath, image.buffer, { flag: 'wx' });
+  return filename;
+}
+
+export async function readOrderPhotoFile(
+  uploadDir: string,
+  filename: string
+): Promise<DishImageFile | null> {
+  if (!isValidOrderPhotoFilename(filename)) return null;
+
+  const ordersDir = path.resolve(uploadDir, 'orders');
+  const candidate = path.resolve(ordersDir, filename);
+  if (path.dirname(candidate) !== ordersDir) return null;
+
+  try {
+    const realCandidate = await fs.promises.realpath(candidate);
+    const realOrdersDir = await fs.promises.realpath(ordersDir);
+    const relative = path.relative(realOrdersDir, realCandidate);
+    if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) return null;
+    if (relative.includes(path.sep) || relative.includes('/') || relative.includes('\\')) return null;
+
+    const stat = await fs.promises.stat(realCandidate);
+    if (!stat.isFile()) return null;
+    const mime = contentTypeForImageFilename(filename);
+    if (!mime) return null;
+    const buffer = await fs.promises.readFile(realCandidate);
+    return { buffer, mime };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+export async function removeOrderPhotoFileBestEffort(
+  uploadDir: string,
+  filename: string,
+  logger: Logger,
+  context: string
+): Promise<void> {
+  const filePath = orderPhotoFilePath(uploadDir, filename);
+  if (!filePath) {
+    logger.warn(`[图片] ${context}跳过无法识别的用餐照片路径。`);
+    return;
+  }
+  await removeFileBestEffort(filePath, logger, context);
 }
 
 export async function removeFileBestEffort(filePath: string, logger: Logger, context: string): Promise<void> {

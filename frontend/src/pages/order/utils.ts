@@ -437,7 +437,12 @@ export function orderSignature(list: ReadonlyArray<Order>): string {
       const items = (Array.isArray(order.items) ? order.items : [])
         .map((item) => `${item.id}x${item.qty}`)
         .join(',');
-      return `${order.id}:${order.status}:${order.updatedAt || ''}:${items}`;
+      const photos = (Array.isArray(order.photos) ? order.photos : [])
+        .map((photo) => photo.id)
+        .join(',');
+      return `${order.id}:${order.status}:${order.updatedAt || ''}:${
+        order.title || ''
+      }:${order.rating ?? ''}:${order.review || ''}:${photos}:${items}`;
     })
     .join('|');
 }

@@ -68,6 +68,7 @@ type AiMode =
   | 'bad_unicode';
 
 type AiRecommendMode = 'success' | 'invalid_id' | 'malformed';
+type AiOrderTitleMode = 'success' | 'missing_title' | 'bad_unicode';
 
 interface CapturedAi {
   body: Record<string, unknown>;
@@ -114,6 +115,7 @@ let pushRequests: CapturedPush[] = [];
 let pushShouldFail = false;
 let aiMode: AiMode = 'success';
 let aiRecommendMode: AiRecommendMode = 'success';
+let aiOrderTitleMode: AiOrderTitleMode = 'success';
 let aiRecommendDishIds: string[] = [];
 let aiRequests: CapturedAi[] = [];
 
@@ -206,6 +208,15 @@ function mockAiUpstream(): Server {
       ? (parsed.messages as Array<{ content?: unknown }>)
       : [];
     const systemText = typeof messages[0]?.content === 'string' ? messages[0].content : '';
+    if (systemText.includes('起名助手')) {
+      let titleContent = JSON.stringify({ title: '周末番茄牛腩' });
+      if (aiOrderTitleMode === 'missing_title') titleContent = JSON.stringify({});
+      if (aiOrderTitleMode === 'bad_unicode') {
+        titleContent = JSON.stringify({ title: '坏\ud800标题' });
+      }
+      sendCompletion(titleContent);
+      return;
+    }
     if (systemText.includes('点餐助手')) {
       let recommendationContent = JSON.stringify({
         summary: '低卡又适合简餐的一餐',
@@ -2333,4 +2344,365 @@ test('访问码权限：长期码/临时码、默认时长、按餐桌隔离与�
 
   await api('PATCH', '/api/access/settings', { tempCodeDefaultHours: 24 });
   await ensureNoActiveOrder();
+});
+
+test('用餐记录：订单名称、评分、文字、照片权限与 AI 起名', { timeout: 30000 }, async () => {
+  const createCustomer = async (name: string) => {
+    const tableResponse = await api('POST', '/api/access/tables', {
+      name,
+      emoji: '🍽️'
+    });
+    assert.equal(tableResponse.status, 201, tableResponse.text);
+    const tableId = tableResponse.body.table.id as string;
+    const codeResponse = await api('POST', '/api/access/codes', {
+      tableId,
+      kind: 'long',
+      label: '用餐记录测试'
+    });
+    assert.equal(codeResponse.status, 201, codeResponse.text);
+    const code = codeResponse.body.code.code as string;
+    const redeem = await api(
+      'POST',
+      '/api/auth/redeem',
+      { tableId, code },
+      { cookie: null }
+    );
+    assert.equal(redeem.status, 200, redeem.text);
+    const cookie = cookieValue(redeem.headers, 'xlc_order');
+    assert.ok(cookie.startsWith('xlc_order='));
+    return { tableId, cookie };
+  };
+
+  const customerA = await createCustomer('记录测试桌A');
+  const customerB = await createCustomer('记录测试桌B');
+
+  const categoryResponse = await api('POST', '/api/menu/categories', {
+    name: '记录测试分类',
+    emoji: '🍽️'
+  });
+  assert.equal(categoryResponse.status, 201, categoryResponse.text);
+  const categoryId = categoryResponse.body.categories.find(
+    (category: any) => category.name === '记录测试分类'
+  ).id as string;
+  const dishResponse = await api('POST', '/api/menu/dishes', {
+    name: '记录测试菜',
+    category: categoryId,
+    ingredients: [{ name: '盐', amount: '少许' }],
+    steps: ['拌匀即可']
+  });
+  assert.equal(dishResponse.status, 201, dishResponse.text);
+  const dishId = dishResponse.body.dishes.find(
+    (dish: any) => dish.name === '记录测试菜'
+  ).id as string;
+
+  const orderResponse = await api(
+    'POST',
+    '/api/orders',
+    { items: [{ id: dishId, qty: 1 }] },
+    { cookie: customerA.cookie }
+  );
+  assert.equal(orderResponse.status, 201, orderResponse.text);
+  const order = orderResponse.body.order as Order;
+  assert.equal(order.title, '');
+  assert.equal(order.rating, null);
+  assert.equal(order.review, '');
+  assert.deepEqual(order.photos, []);
+
+  let response = await api(
+    'PATCH',
+    `/api/orders/${order.id}/record`,
+    { title: '周末小聚', rating: 5, review: '吃得很开心' },
+    { cookie: customerA.cookie }
+  );
+  assert.equal(response.status, 200, response.text);
+  assert.equal(response.body.order.title, '周末小聚');
+  assert.equal(response.body.order.rating, 5);
+  assert.equal(response.body.order.review, '吃得很开心');
+
+  const customerState = await api('GET', '/api/state', undefined, {
+    cookie: customerA.cookie
+  });
+  assert.equal(customerState.status, 200, customerState.text);
+  assert.equal(
+    customerState.body.orders.find((item: any) => item.id === order.id).title,
+    '周末小聚'
+  );
+  const adminState = await api('GET', '/api/admin/state');
+  assert.equal(adminState.status, 200, adminState.text);
+  assert.equal(
+    adminState.body.orders.find((item: any) => item.id === order.id).rating,
+    5
+  );
+
+  assertError(
+    await api(
+      'PATCH',
+      `/api/orders/${order.id}/record`,
+      { title: '后厨改名' }
+    ),
+    403,
+    'FORBIDDEN'
+  );
+  assertError(
+    await api(
+      'PATCH',
+      `/api/orders/${order.id}/record`,
+      { title: '别的桌改名' },
+      { cookie: customerB.cookie }
+    ),
+    404,
+    'ORDER_NOT_FOUND'
+  );
+  assertError(
+    await api(
+      'PATCH',
+      `/api/orders/${order.id}/record`,
+      { title: 'x'.repeat(31) },
+      { cookie: customerA.cookie }
+    ),
+    400,
+    'BAD_ORDER_TITLE'
+  );
+  assertError(
+    await api(
+      'PATCH',
+      `/api/orders/${order.id}/record`,
+      { rating: 0 },
+      { cookie: customerA.cookie }
+    ),
+    400,
+    'BAD_ORDER_RATING'
+  );
+  assertError(
+    await api(
+      'PATCH',
+      `/api/orders/${order.id}/record`,
+      { review: 'x'.repeat(301) },
+      { cookie: customerA.cookie }
+    ),
+    400,
+    'BAD_ORDER_REVIEW'
+  );
+  assertError(
+    await api(
+      'PATCH',
+      `/api/orders/${order.id}/record`,
+      {},
+      { cookie: customerA.cookie }
+    ),
+    400,
+    'BAD_ORDER_RECORD'
+  );
+
+  aiMode = 'success';
+  aiOrderTitleMode = 'success';
+  aiRequests = [];
+  response = await api(
+    'POST',
+    `/api/orders/${order.id}/title-suggestion`,
+    undefined,
+    { cookie: customerA.cookie }
+  );
+  assert.equal(response.status, 200, response.text);
+  assert.equal(response.body.title, '周末番茄牛腩');
+  assert.equal(aiRequests.length, 1);
+  const titleMessages = aiRequests[0].body.messages as Array<{
+    role: string;
+    content: string;
+  }>;
+  assert.match(titleMessages[0].content, /起名助手/);
+  assert.match(titleMessages[1].content, /记录测试菜/);
+  const stateAfterTitleSuggestion = await api('GET', '/api/state', undefined, {
+    cookie: customerA.cookie
+  });
+  assert.equal(
+    stateAfterTitleSuggestion.body.orders.find(
+      (item: any) => item.id === order.id
+    ).title,
+    '周末小聚'
+  );
+
+  assertError(
+    await api(
+      'POST',
+      `/api/orders/${order.id}/title-suggestion`,
+      undefined
+    ),
+    403,
+    'FORBIDDEN'
+  );
+  assertError(
+    await api(
+      'POST',
+      `/api/orders/${order.id}/title-suggestion`,
+      undefined,
+      { cookie: customerB.cookie }
+    ),
+    404,
+    'ORDER_NOT_FOUND'
+  );
+  aiOrderTitleMode = 'missing_title';
+  assertError(
+    await api(
+      'POST',
+      `/api/orders/${order.id}/title-suggestion`,
+      undefined,
+      { cookie: customerA.cookie }
+    ),
+    502,
+    'AI_BAD_RESPONSE'
+  );
+  aiOrderTitleMode = 'bad_unicode';
+  assertError(
+    await api(
+      'POST',
+      `/api/orders/${order.id}/title-suggestion`,
+      undefined,
+      { cookie: customerA.cookie }
+    ),
+    502,
+    'AI_BAD_RESPONSE'
+  );
+  aiOrderTitleMode = 'success';
+
+  const photoData = dataUrl('image/png', PNG_1X1);
+  response = await api(
+    'POST',
+    `/api/orders/${order.id}/photos`,
+    { imageData: photoData },
+    { cookie: customerA.cookie }
+  );
+  assert.equal(response.status, 200, response.text);
+  assert.equal(response.body.order.photos.length, 1);
+  const firstPhoto = response.body.order.photos[0] as { id: string; url: string };
+  assert.match(firstPhoto.url, /^\/api\/orders\/.+\/photos\/photo_/);
+
+  const getPhoto = (cookie: string | null) =>
+    fetch(`${baseUrl}${firstPhoto.url}`, {
+      headers: cookie ? { Cookie: cookie } : {}
+    });
+  let photoResponse = await getPhoto(customerA.cookie);
+  assert.equal(photoResponse.status, 200);
+  assert.equal(photoResponse.headers.get('content-type'), 'image/png');
+  assert.deepEqual(Buffer.from(await photoResponse.arrayBuffer()), PNG_1X1);
+  photoResponse = await getPhoto(null);
+  assert.equal(photoResponse.status, 401);
+  photoResponse = await getPhoto(customerB.cookie);
+  assert.equal(photoResponse.status, 404);
+  photoResponse = await getPhoto(adminCookie);
+  assert.equal(photoResponse.status, 200);
+
+  assertError(
+    await api(
+      'POST',
+      `/api/orders/${order.id}/photos`,
+      { imageData: 'not-an-image' },
+      { cookie: customerA.cookie }
+    ),
+    400,
+    'BAD_IMAGE_DATA'
+  );
+
+  for (let index = 0; index < 5; index += 1) {
+    response = await api(
+      'POST',
+      `/api/orders/${order.id}/photos`,
+      { imageData: photoData },
+      { cookie: customerA.cookie }
+    );
+    assert.equal(response.status, 200, response.text);
+  }
+  assert.equal(response.body.order.photos.length, 6);
+  assertError(
+    await api(
+      'POST',
+      `/api/orders/${order.id}/photos`,
+      { imageData: photoData },
+      { cookie: customerA.cookie }
+    ),
+    409,
+    'PHOTO_LIMIT'
+  );
+
+  response = await api(
+    'DELETE',
+    `/api/orders/${order.id}/photos/${firstPhoto.id}`,
+    undefined,
+    { cookie: customerA.cookie }
+  );
+  assert.equal(response.status, 200, response.text);
+  assert.equal(response.body.order.photos.length, 5);
+  photoResponse = await getPhoto(customerA.cookie);
+  assert.equal(photoResponse.status, 404);
+  assert.equal(
+    (await fs.readdir(path.join(uploadDir, 'orders'))).length,
+    5
+  );
+
+  assertError(
+    await api(
+      'DELETE',
+      `/api/orders/${order.id}/photos/${response.body.order.photos[0].id}`,
+      undefined
+    ),
+    403,
+    'FORBIDDEN'
+  );
+  assertError(
+    await api(
+      'DELETE',
+      `/api/orders/${order.id}/photos/${response.body.order.photos[0].id}`,
+      undefined,
+      { cookie: customerB.cookie }
+    ),
+    404,
+    'ORDER_NOT_FOUND'
+  );
+
+  response = await api(
+    'PATCH',
+    `/api/orders/${order.id}`,
+    { action: 'cancel' },
+    { cookie: customerA.cookie }
+  );
+  assert.equal(response.status, 200, response.text);
+  assert.equal(response.body.order.status, 'cancelled');
+
+  assertError(
+    await api(
+      'PATCH',
+      `/api/orders/${order.id}/record`,
+      { title: '取消后再写' },
+      { cookie: customerA.cookie }
+    ),
+    409,
+    'ORDER_CANCELLED'
+  );
+  assertError(
+    await api(
+      'POST',
+      `/api/orders/${order.id}/photos`,
+      { imageData: photoData },
+      { cookie: customerA.cookie }
+    ),
+    409,
+    'ORDER_CANCELLED'
+  );
+  assertError(
+    await api(
+      'POST',
+      `/api/orders/${order.id}/title-suggestion`,
+      undefined,
+      { cookie: customerA.cookie }
+    ),
+    409,
+    'ORDER_CANCELLED'
+  );
+
+  response = await api('DELETE', '/api/orders/history');
+  assert.equal(response.status, 200, response.text);
+  assert.equal(
+    (await fs.readdir(path.join(uploadDir, 'orders'))).length,
+    0
+  );
 });

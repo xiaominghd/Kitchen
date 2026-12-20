@@ -23,6 +23,7 @@ import { BrandMark, Icon } from './kitchen/icons';
 import { MenuPanel } from './kitchen/MenuPanel';
 import { OrdersPanel } from './kitchen/OrdersPanel';
 import { KitchenDishDetailSheet } from './kitchen/KitchenDishDetailSheet';
+import { KitchenOrderRecordSheet } from './kitchen/KitchenOrderRecordSheet';
 import { HistoryPanel } from './kitchen/HistoryPanel';
 import { ToastStack } from './kitchen/ToastStack';
 import type {
@@ -73,6 +74,10 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
   const [sheet, setSheet] = useState<SheetState | null>(null);
   const [dishDetail, setDishDetail] =
     useState<KitchenDishDetailTarget | null>(null);
+  const [recordOrderId, setRecordOrderId] = useState<string | null>(null);
+  const recordOrder = recordOrderId
+    ? orders.find((order) => order.id === recordOrderId) ?? null
+    : null;
   const [confirm, setConfirm] = useState<ConfirmOptions | null>(null);
   const [unsupported, setUnsupported] = useState(false);
   const [hadOnline, setHadOnline] = useState(false);
@@ -742,6 +747,7 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
               pushToast={pushToast}
               onGoMenu={() => selectTab('menu')}
               onOpenDish={(dishId, name) => setDishDetail({ dishId, name })}
+              onOpenRecord={(order) => setRecordOrderId(order.id)}
             />
             <HistoryPanel
               orders={orders}
@@ -751,6 +757,7 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
               onSyncAll={syncAll}
               askConfirm={askConfirm}
               pushToast={pushToast}
+              onOpenRecord={(order) => setRecordOrderId(order.id)}
             />
             <MenuPanel
               menu={menu}
@@ -818,6 +825,14 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
             setDishDetail(null);
             void openDishSheet(null, dish);
           }}
+        />
+      ) : null}
+
+      {recordOrder ? (
+        <KitchenOrderRecordSheet
+          key={recordOrder.id}
+          order={recordOrder}
+          onClose={() => setRecordOrderId(null)}
         />
       ) : null}
 

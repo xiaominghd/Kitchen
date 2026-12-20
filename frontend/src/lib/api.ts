@@ -27,8 +27,10 @@ import type {
   KitchenDishResponse,
   MenuResponse,
   MyCodesResponse,
+  OrderRecordUpdateInput,
   OrderResponse,
   OrdersResponse,
+  OrderTitleSuggestionResponse,
   RedeemResponse,
   SessionResponse,
   StateResponse,
@@ -181,6 +183,20 @@ function expectOrdersResponse(payload: unknown): OrdersResponse {
     invalidResponse(payload);
   }
   return payload as unknown as OrdersResponse;
+}
+
+function expectOrderTitleSuggestionResponse(
+  payload: unknown
+): OrderTitleSuggestionResponse {
+  if (
+    !isRecord(payload) ||
+    payload.ok !== true ||
+    typeof payload.title !== 'string' ||
+    payload.title.trim() === ''
+  ) {
+    invalidResponse(payload);
+  }
+  return payload as unknown as OrderTitleSuggestionResponse;
 }
 
 /**
@@ -374,6 +390,46 @@ export const api = {
       method: 'PATCH',
       body: input
     }).then(expectOrderResponse);
+  },
+
+  /** 点餐方填写/修改订单名称、评分和用餐记录。 */
+  updateOrderRecord(
+    orderId: string,
+    input: OrderRecordUpdateInput
+  ): Promise<OrderResponse> {
+    return apiRequest<OrderResponse>(
+      `/api/orders/${encodeURIComponent(orderId)}/record`,
+      {
+        method: 'PATCH',
+        body: input
+      }
+    ).then(expectOrderResponse);
+  },
+
+  /** 点餐方添加一张用餐照片（已压缩的 data URL，一次一张）。 */
+  addOrderPhoto(orderId: string, imageData: string): Promise<OrderResponse> {
+    return apiRequest<OrderResponse>(
+      `/api/orders/${encodeURIComponent(orderId)}/photos`,
+      {
+        method: 'POST',
+        body: { imageData }
+      }
+    ).then(expectOrderResponse);
+  },
+
+  deleteOrderPhoto(orderId: string, photoId: string): Promise<OrderResponse> {
+    return apiRequest<OrderResponse>(
+      `/api/orders/${encodeURIComponent(orderId)}/photos/${encodeURIComponent(photoId)}`,
+      { method: 'DELETE' }
+    ).then(expectOrderResponse);
+  },
+
+  /** 让 AI 根据这一单的菜品起一个订单名称（只返回建议，不自动保存）。 */
+  suggestOrderTitle(orderId: string): Promise<OrderTitleSuggestionResponse> {
+    return apiRequest<OrderTitleSuggestionResponse>(
+      `/api/orders/${encodeURIComponent(orderId)}/title-suggestion`,
+      { method: 'POST' }
+    ).then(expectOrderTitleSuggestionResponse);
   },
 
   /** 后厨管理端推进订单状态（接单 / 开始做饭 / 开饭 / 取消）。 */

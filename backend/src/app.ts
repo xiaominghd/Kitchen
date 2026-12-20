@@ -19,7 +19,8 @@ import {
 import { InMemoryRateLimiter } from './services/rate-limit';
 import {
   isValidDishImageFilename,
-  readDishImageFile
+  readDishImageFile,
+  readOrderPhotoFile
 } from './services/images';
 
 export interface AppDependencies {
@@ -63,6 +64,8 @@ function isDishSaveRequest(req: Request): boolean {
   const path = req.path;
   if (req.method === 'POST' && /^\/api\/menu\/dishes\/?$/.test(path)) return true;
   if (req.method === 'PATCH' && /^\/api\/menu\/dishes\/[^/]+\/?$/.test(path)) return true;
+  // 用餐照片一次只传一张，同样需要放宽 JSON 体积上限。
+  if (req.method === 'POST' && /^\/api\/orders\/[^/]+\/photos\/?$/.test(path)) return true;
   return false;
 }
 
@@ -121,7 +124,7 @@ export function createApp(dependencies: AppDependencies): CreatedApp {
   const app = express();
   const eventHub = new EventHub();
   const menuService = new MenuService({ pool, uploadDir, logger });
-  const orderService = new OrderService({ pool });
+  const orderService = new OrderService({ pool, uploadDir, logger });
 
   // 同一进程内把“菜单写入 → 读取提交后的快照 → SSE 广播”串成一条链。
   // 数据库事务锁负责跨进程的写入一致性，这条链负责避免广播乱序或发布旧快照。
@@ -149,6 +152,7 @@ export function createApp(dependencies: AppDependencies): CreatedApp {
   const adminAuthLimiter = new InMemoryRateLimiter({ windowMs: 10 * 60 * 1000, maxRequests: 15 });
   const inviteLimiter = new InMemoryRateLimiter({ windowMs: 60 * 60 * 1000, maxRequests: 30 });
   const recommendLimiter = new InMemoryRateLimiter({ windowMs: 10 * 60 * 1000, maxRequests: 20 });
+  const orderTitleLimiter = new InMemoryRateLimiter({ windowMs: 10 * 60 * 1000, maxRequests: 20 });
 
   const enforceLimit = (
     limiter: InMemoryRateLimiter,
@@ -631,6 +635,96 @@ export function createApp(dependencies: AppDependencies): CreatedApp {
       orders: published.orders,
       serverTime: published.serverTime
     });
+  });
+
+  app.patch('/api/orders/:id/record', requireAnySession, async (req, res) => {
+    const scope = orderScope(res);
+    const result = await orderService.updateRecord(
+      routeParam(req.params.id),
+      req.body,
+      scope
+    );
+    const published = await publishOrders(scope);
+    res.json({
+      ok: true,
+      order: result.order,
+      orders: published.orders,
+      serverTime: published.serverTime
+    });
+  });
+
+  app.post('/api/orders/:id/photos', requireAnySession, async (req, res) => {
+    const scope = orderScope(res);
+    const result = await orderService.addPhoto(
+      routeParam(req.params.id),
+      req.body,
+      scope
+    );
+    const published = await publishOrders(scope);
+    res.json({
+      ok: true,
+      order: result.order,
+      orders: published.orders,
+      serverTime: published.serverTime
+    });
+  });
+
+  app.delete('/api/orders/:id/photos/:photoId', requireAnySession, async (req, res) => {
+    const scope = orderScope(res);
+    const result = await orderService.removePhoto(
+      routeParam(req.params.id),
+      routeParam(req.params.photoId),
+      scope
+    );
+    const published = await publishOrders(scope);
+    res.json({
+      ok: true,
+      order: result.order,
+      orders: published.orders,
+      serverTime: published.serverTime
+    });
+  });
+
+  app.get('/api/orders/:id/photos/:photoId', requireAnySession, async (req, res) => {
+    const scope = orderScope(res);
+    const filename = await orderService.getPhotoFilename(
+      routeParam(req.params.id),
+      routeParam(req.params.photoId),
+      scope
+    );
+    if (!filename) {
+      throw httpError(404, '图片不存在。', 'IMAGE_NOT_FOUND');
+    }
+    const image = await readOrderPhotoFile(uploadDir, filename);
+    if (!image) {
+      throw httpError(404, '图片不存在。', 'IMAGE_NOT_FOUND');
+    }
+    res.status(200);
+    res.setHeader('Content-Type', image.mime);
+    res.setHeader('Content-Length', String(image.buffer.length));
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.end(image.buffer);
+  });
+
+  app.post('/api/orders/:id/title-suggestion', requireAnySession, async (req, res) => {
+    const scope = orderScope(res);
+    if (scope.isAdmin) {
+      throw httpError(403, '只有点餐方可以给这一单起名。', 'FORBIDDEN');
+    }
+    const order = await orderService.getOrderForScope(routeParam(req.params.id), scope);
+    if (order.status === 'cancelled') {
+      throw httpError(409, '这一单已经取消，不能起名。', 'ORDER_CANCELLED');
+    }
+    ai.ensureAvailable();
+    enforceLimit(
+      orderTitleLimiter,
+      clientKey(req),
+      res,
+      'AI 起名太频繁，请稍后再试。',
+      'AI_RATE_LIMITED'
+    );
+    const title = await ai.suggestOrderTitle(order);
+    res.json({ ok: true, title });
   });
 
   app.patch('/api/admin/orders/:id', requireAdmin, async (req, res) => {

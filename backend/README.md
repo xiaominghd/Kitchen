@@ -55,7 +55,7 @@ npm start
 | --- | --- | --- |
 | `PORT` | `3000` | API 监听端口 |
 | `DATABASE_URL` | 无（必填） | PostgreSQL 连接串 |
-| `UPLOAD_DIR` | `./uploads` | 图片根目录，实际文件在 `UPLOAD_DIR/dishes/` |
+| `UPLOAD_DIR` | `./uploads` | 图片根目录；菜品图片在 `UPLOAD_DIR/dishes/`，用餐照片在 `UPLOAD_DIR/orders/` |
 | `NOTIFY_CONFIG_FILE` | `config/notify.json` | 优先于内置路径；相对路径按当前工作目录解析 |
 | `AI_CONFIG_FILE` | `config/ai.json` | 优先于内置路径；相对路径按当前工作目录解析 |
 | `LEGACY_DATA_DIR` | 有 `/legacy-data` 时用它，否则 `../data` | 仅供迁移 CLI |
@@ -98,12 +98,14 @@ API Key 只从服务器配置文件读取，不返回浏览器、不写入日志
 
 服务启动时自动执行幂等 schema 迁移（`CREATE ... IF NOT EXISTS`），并用事务级 advisory lock 避免重复并发建表：
 
-- `categories`、`dishes`、`orders`、`order_items`、`app_meta`
+- `categories`、`dishes`、`orders`、`order_items`、`order_photos`、`app_meta`
 - 访问控制表：`dining_tables`（点餐的地方）、`access_codes`（长期码/临时码）、`order_sessions`（点餐会话）、`admin_sessions`（后厨会话）；默认创建一个 `home` / “小两口食堂”
 - 分类名 1–16 字；菜名 1–30 字；旧描述/标签/难度/分钟/颜色校验保留
 - 菜品新字段：`image`（null 或 `/uploads/dishes/...`）、`ingredients` jsonb、`calories` 整数 0–5000 或 null
 - `dishes.steps` 是后厨做法步骤（jsonb 字符串数组）：点餐端菜单接口 `/api/menu` 和 SSE 仍不返回它；后厨编辑接口、AI 菜品资料生成和后厨单个菜品详情接口会读写/返回它
 - `orders` 新增 `table_id`（迁移时旧订单全部归入 `home`）；`active_slot` 生成列 + 唯一索引 `orders_one_active_table_unique`，**每个地方**同一时刻允许一个 `pending/accepted/cooking` 订单
+- `orders` 新增用餐记录字段：`title`（订单名称，≤30 字）、`rating`（1–5 或 null）、`review`（≤300 字）；`order_photos` 保存每单最多 6 张用餐照片的文件名和顺序
+- v4.6 起 schema version 为 3；启动迁移在旧订单表上补字段，并创建 `order_photos` 表
 - 升级时会删除旧约束 `orders_one_active_unique` 并创建按 `table_id` 的新唯一索引；迁移可重复执行
 - 订单号来自 PostgreSQL 序列 `order_number_seq`；全新数据库从 1001 开始
 - `order_items` 保存下单时快照，`dish_id` 不设外键，删除菜品不丢历史
@@ -163,6 +165,11 @@ npm run migrate:legacy
 | POST | `/api/orders` | 创建订单；返回 201 + `{order, orders, serverTime}` |
 | POST | `/api/orders/:id/items` | 加菜、合并同菜数量 |
 | PATCH | `/api/orders/:id` | 点餐会话或后厨会话：`cancel` / 后厨的 `accept`、`start`、`finish`；点餐会话只能取消自己的订单 |
+| PATCH | `/api/orders/:id/record` | 点餐会话：保存订单名称、1–5 星评分和用餐记录文字 |
+| POST | `/api/orders/:id/photos` | 点餐会话：上传一张用餐照片（`imageData`，每单最多 6 张） |
+| DELETE | `/api/orders/:id/photos/:photoId` | 点餐会话：删除一张用餐照片并清理文件 |
+| GET | `/api/orders/:id/photos/:photoId` | 该单所属餐桌的点餐会话或后厨会话：读取用餐照片 |
+| POST | `/api/orders/:id/title-suggestion` | 点餐会话：AI 根据这一单的菜品生成订单名称建议，不自动保存 |
 | PATCH | `/api/admin/orders/:id` | 后厨。`accept` / `start` / `finish` / `cancel` |
 | DELETE | `/api/orders/history` | 后厨。清空历史，保留活动单 |
 | GET | `/api/events` | SSE：连接后立即推送订单和菜单；点餐会话只收到本桌订单，之后按桌过滤广播 |
@@ -175,6 +182,7 @@ npm run migrate:legacy
 
 除表里标注“公开”的接口外，`/api/*` 都要带有效的点餐会话或后厨会话 Cookie：
 - 菜单写接口、访问码管理、后厨菜品详情（`GET /api/menu/dishes/:id`）、菜品 AI 生成（`/api/ai/dish-details`）、通知状态、清空历史和 `/api/admin/*` 只允许后厨管理端；点餐端 AI 推荐（`/api/ai/recommend`）允许点餐会话或后厨会话。
+- 订单名称、评分、文字、上传/删除照片和 AI 起名只允许这张订单所属餐桌的点餐会话；后厨可以读取照片和记录，但不能修改。用餐照片 URL 不是公开静态地址，必须带有效会话。
 - 点餐会话只能看/操作自己地方的订单和菜单；临时码会话不能派发临时码，也不能推进订单进度。
 - 后厨管理端和点餐会话各用一个 HttpOnly、SameSite=Lax Cookie；HTTPS 部署时自动加 Secure。
 
@@ -187,6 +195,10 @@ npm run migrate:legacy
 - `cancelledBy` 只在 `chef` / `customer` 时写入，`cancelReason` 最多 200 字
 - 响应中的菜名、emoji、分钟数为下单快照；菜品之后被改名/删除不影响历史订单
 - 订单响应新增 `tableId`；`listOrders` 关联出 `tableName`。点餐会话没有权限访问别桌的订单，按 `ORDER_NOT_FOUND` 处理
+- 每单包含 `title`、`rating`、`review`、`photos`（`{id,url}`）；旧订单默认空标题、无评分、空文字和空照片
+- 订单名称/评分/文字/照片只允许点餐方在自己桌上的订单里修改；已取消订单不能再改（`ORDER_CANCELLED`，409）。后厨可通过小票或厨房记录只读查看
+- 订单名称 ≤30 字（换行折叠为空格），评分 1–5 或 null，文字 ≤300 字，照片最多 6 张；错误码 `BAD_ORDER_TITLE`、`BAD_ORDER_RATING`、`BAD_ORDER_REVIEW`、`BAD_ORDER_RECORD`、`PHOTO_LIMIT`（409）、`PHOTO_NOT_FOUND`（404）
+- 清空历史时删除历史订单对应的用餐照片文件；自动保留 400 条历史时的旧照片文件目前不做回收（best-effort）
 - 订单号序列在创建成功前不会因“已有活动单”冲突而消耗
 - 备注、取消原因、菜品 id/路径 id 等文本拒绝 NUL（`\u0000`）和未配对 UTF-16 代理项；失败请求在分配订单号前直接 400
 - `qty`、`serveAfterMinutes`、AI `minutes` 只接受数值或数字字符串；布尔、数组等返回 400
@@ -207,11 +219,12 @@ npm run migrate:legacy
 ### 图片
 
 - `imageData` 为标准 Base64 data URL，仅接受 JPEG/PNG/WebP；按真实字节头识别并校验与声明 MIME 一致
-- 解码后上限 2.5 MB；普通 JSON body 限 100 KB，仅 `POST/PATCH /api/menu/dishes` 放宽到约 8 MB
-- 文件名由服务端随机生成，格式 `img_<uuid>.<jpg|png|webp>`，存入 `UPLOAD_DIR/dishes/`
-- 返回 URL 为 `/uploads/dishes/<文件名>`；读取路由只允许受控文件名，禁止目录列表、穿越和任意文件读取
-- 替换、移除、删除菜品会清理旧文件（清理前会确认该 URL 已不再被其他菜品引用）；失败不留下新图片或破坏菜单数据
-- 响应头包含正确的图片类型、`X-Content-Type-Options: nosniff`；图片 URL 使用长缓存
+- 解码后上限 2.5 MB；普通 JSON body 限 100 KB，仅 `POST/PATCH /api/menu/dishes` 和 `POST /api/orders/:id/photos` 放宽到约 8 MB
+- 文件名由服务端随机生成，格式 `img_<uuid>.<jpg|png|webp>`，存入 `UPLOAD_DIR/dishes/`；用餐照片格式 `photo_<uuid>.<jpg|png|webp>`，存入 `UPLOAD_DIR/orders/`
+- 菜品图片返回 URL 为 `/uploads/dishes/<文件名>`；用餐照片返回 `/api/orders/<订单 id>/photos/<照片 id>`，必须经过会话权限校验
+- 读取路由只允许受控文件名，禁止目录列表、穿越和任意文件读取；照片文件不允许直接通过 `/uploads` 访问
+- 替换、移除、删除菜品会清理旧文件（清理前会确认该 URL 已不再被其他菜品引用）；删除用餐照片/清空历史会清理照片文件；失败不留下新图片或破坏订单数据
+- 响应头包含正确的图片类型、`X-Content-Type-Options: nosniff`；菜品图片 URL 使用长缓存，用餐照片使用 `/api` 的 no-store
 
 稳定错误码：`BAD_IMAGE_DATA`、`IMAGE_TOO_LARGE`（413）、`IMAGE_UNSUPPORTED`、`IMAGE_TYPE_MISMATCH`、`IMAGE_FIELD_FORBIDDEN`、`IMAGE_CONTROL_CONFLICT`、`BAD_IMAGE_CONTROL`、`IMAGE_NOT_FOUND`。通用错误码：`BAD_JSON`、`BODY_TOO_LARGE`（413）、`NOT_FOUND`、`INTERNAL_ERROR`。
 
@@ -270,6 +283,13 @@ npm run migrate:legacy
 - 请求校验失败返回 `BAD_AI_REQUEST`（400）；限流单独计数，默认每个 IP 每 10 分钟 20 次，返回 `AI_RATE_LIMITED`（429，带 `Retry-After`）
 - 与菜品生成接口共用 DeepSeek 配置和错误码，但不使用同一个限流池
 
+`POST /api/orders/:id/title-suggestion`：
+
+- 只有这张订单所属餐桌的点餐会话可以调用；后厨、别桌和匿名请求分别返回 403 / 404 / 401
+- 只把这一单的菜名和数量发给模型；系统提示要求生成 2–12 个字的简短中文标题，返回 `{title}`；服务端再按 1–30 字和 Unicode 合法性校验
+- 成功：`{ok:true, title}`；只返回建议，不自动保存。缺少 `title` 或标题不合法按 `AI_BAD_RESPONSE`（502）处理
+- 已取消订单返回 `ORDER_CANCELLED`（409）；使用独立的 20 次/10 分钟/IP 限流
+
 ### 安全
 
 - 默认启用 `helmet` 安全头；不启用 CORS（前端与 API 同源，由 Caddy 代理）
@@ -306,16 +326,17 @@ npm test
 - AI 帮我选：点餐会话权限、成功推荐、空要求校验、非法菜品 id 过滤后的失败响应
 - 最后一个分类不可删（含并发）与历史订单快照
 - 访问码权限：长期码/临时码、码与桌匹配、默认时长与上下限、按桌隔离订单和 SSE、临时码不能管理订单、撤销码立即失效、后厨登录/退出
+- 用餐记录：订单名称/评分/文字校验、点餐方权限与跨桌隔离、后厨只读、最多 6 张照片、照片鉴权读取/删除/清空历史清理、AI 起名不自动保存与失败结构
 
-当前验证结果：测试 12/12 通过（本轮另在独立临时库上验证了旧 schema → 新 schema 升级和重复迁移）。
+当前验证结果：测试 13/13 通过（本轮另在独立临时库上手工验证了 v2 → v3 schema 升级：旧订单表补字段、约束和照片表，旧订单默认空记录）。
 
 ## 已知边界/风险
 
 1. 访问码和统一的后厨管理密码不是账号体系；访问码持有人共享同一桌权限。`/api/entry/tables` 和 `/api/auth/session` 是公开的（只暴露桌名和会话状态），图片 `/uploads/dishes/*` 也仍可凭 URL 读取。`TRUST_PROXY` 默认信任一层 Caddy，如果绕过 Caddy 直接访问，请设为 `0`，否则客户端可伪造 `X-Forwarded-For` 绕过按 IP 的限流。
 2. DeepSeek/PushPlus 真实调用未在交付验证中使用真实 Key；由 mock 上游测试。上线前需使用部署机安全配置做真实连通性验证。
-3. AI 限流为单进程内存，重启清零，多实例不共享。
-4. 图片按文件签名校验类型和声明 MIME，不做完整图像重编码、尺寸解析或恶意内容扫描；不会执行 SVG/HTML，但仍建议只允许可信管理员上传。
-5. 上传文件清理是 best-effort：崩溃/磁盘异常可能残留孤立文件，但不会破坏菜单数据；孤立文件可后续单独清理。
+3. AI 限流为单进程内存，重启清零，多实例不共享；AI 起名、AI 帮我选和菜品资料生成各有独立限流池。
+4. 图片按文件签名校验类型和声明 MIME，不做完整图像重编码、尺寸解析或恶意内容扫描；不会执行 SVG/HTML。菜品图片仍由后厨上传，用餐照片允许点餐方上传，均受 2.5 MB 上限和会话权限限制。
+5. 上传文件清理是 best-effort：崩溃/磁盘异常可能残留孤立文件，但不会破坏订单/菜单数据；自动裁剪超过 400 条的旧历史时，旧用餐照片文件暂不自动回收；孤立文件可后续单独清理。
 6. 旧数据迁移不迁移图片文件，迁移后旧菜品图片统一为 null；旧菜品的配料/热量若存在且合法则保留，旧制作方法不再导入/展示。
 7. 迁移历史数据会全部导入；之后订单写入才按 400 条上限清理，切换前应确认旧历史规模。
 8. 仅实现了当前 schema 的幂等初始迁移，没有 down migration/复杂版本演进框架。

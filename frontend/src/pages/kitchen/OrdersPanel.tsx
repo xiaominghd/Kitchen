@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { api } from '../../lib/api';
+import { hasMealRecord } from '../../lib/orderRecord';
 import type { Order, UpdateOrderInput } from '../../types';
 import {
   PRIMARY_ACTIONS,
@@ -32,6 +33,7 @@ export interface OrdersPanelProps {
   pushToast: (message: string, type?: ToastType) => void;
   onGoMenu: () => void;
   onOpenDish: (dishId: string, name: string) => void;
+  onOpenRecord: (order: Order) => void;
 }
 
 interface OrderTicketProps {
@@ -41,6 +43,7 @@ interface OrderTicketProps {
   onPrimary: (orderId: string, action: PrimaryActionKind) => void;
   onCancel: (orderId: string) => void;
   onOpenDish: (dishId: string, name: string) => void;
+  onOpenRecord: (order: Order) => void;
 }
 
 function OrderTicket({
@@ -49,7 +52,8 @@ function OrderTicket({
   anyBusy,
   onPrimary,
   onCancel,
-  onOpenDish
+  onOpenDish,
+  onOpenRecord
 }: OrderTicketProps) {
   const primary = PRIMARY_ACTIONS[order.status];
   if (!primary) return null;
@@ -77,8 +81,25 @@ function OrderTicket({
           <span className={`k-status k-status--${order.status}`}>
             {STATUS_LABEL[order.status] || order.status}
           </span>
+          {hasMealRecord(order) ? (
+            <button
+              className="k-ticket-record-btn"
+              type="button"
+              onClick={() => onOpenRecord(order)}
+              data-testid={`open-record-${order.id}`}
+              title="查看客人写的用餐记录"
+            >
+              <Icon name="book" /> 用餐记录
+            </button>
+          ) : null}
         </div>
       </header>
+
+      {order.title ? (
+        <p className="k-ticket-title" data-testid={`order-title-${order.id}`}>
+          {order.title}
+        </p>
+      ) : null}
 
       <div className="k-ticket-info">
         <span className="k-ticket-meta">
@@ -174,7 +195,8 @@ export function OrdersPanel({
   askConfirm,
   pushToast,
   onGoMenu,
-  onOpenDish
+  onOpenDish,
+  onOpenRecord
 }: OrdersPanelProps) {
   const ordersRef = useRef(orders);
   ordersRef.current = orders;
@@ -311,6 +333,7 @@ export function OrdersPanel({
                   onPrimary={(orderId, action) => void performOrderAction(orderId, action)}
                   onCancel={(orderId) => void askCancelOrder(orderId)}
                   onOpenDish={onOpenDish}
+                  onOpenRecord={onOpenRecord}
                 />
               ))
             ) : (

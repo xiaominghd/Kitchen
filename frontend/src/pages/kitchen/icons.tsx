@@ -22,7 +22,8 @@ export type IconName =
   | 'key'
   | 'logout'
   | 'up'
-  | 'down';
+  | 'down'
+  | 'star';
 
 /**
  * 后厨页使用的线条图标。
@@ -138,6 +139,10 @@ function iconPaths(name: IconName): ReactNode {
       return <path d="M6 14l6-6 6 6" />;
     case 'down':
       return <path d="M6 10l6 6 6-6" />;
+    case 'star':
+      return (
+        <path d="M12 3.5l2.7 5.5 6 .9-4.3 4.2 1 6-5.4-2.9-5.4 2.9 1-6L3.3 9.9l6-.9L12 3.5Z" />
+      );
     default:
       return null;
   }

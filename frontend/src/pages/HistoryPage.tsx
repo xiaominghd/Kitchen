@@ -8,6 +8,8 @@ import {
   serverTimeMs
 } from '../lib/freshness';
 import { useServerEvents } from '../hooks/useServerEvents';
+import { hasMealRecord, orderPhotos } from '../lib/orderRecord';
+import MealRecordSheet from './order/MealRecordSheet';
 import { ConfirmDialog } from './order/Overlays';
 import type { ConfirmRequest } from './order/Overlays';
 import { BrandMark, Icon } from './order/Icons';
@@ -60,6 +62,7 @@ export default function HistoryPage({ identity }: HistoryPageProps) {
   const [error, setError] = useState('');
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
   const [notice, setNotice] = useState('');
+  const [recordOrderId, setRecordOrderId] = useState<string | null>(null);
   const [now, setNow] = useState(() => new Date());
 
   const menuRef = useRef<NormalizedMenu | null>(null);
@@ -129,6 +132,13 @@ export default function HistoryPage({ identity }: HistoryPageProps) {
   });
 
   const historyOrders = useMemo(() => getHistoryOrders(orders), [orders]);
+  const recordOrder = useMemo(
+    () =>
+      recordOrderId
+        ? orders.find((order) => order.id === recordOrderId) ?? null
+        : null,
+    [orders, recordOrderId]
+  );
   const lastDone = useMemo(() => getLastDoneOrder(orders), [orders]);
   const dishIds = useMemo(
     () => new Set((menu?.dishes ?? []).map((dish) => dish.id)),
@@ -187,11 +197,18 @@ export default function HistoryPage({ identity }: HistoryPageProps) {
     apply();
   };
 
+  const handleOrderRecordUpdated = useCallback((updated: Order) => {
+    setOrders((current) =>
+      current.map((order) => (order.id === updated.id ? updated : order))
+    );
+  }, []);
+
   const renderOrder = (order: Order, highlight = false) => {
     const when = orderEndedAt(order);
     const missingCount = (Array.isArray(order.items) ? order.items : []).filter(
       (item) => menu && !dishIds.has(item.id)
     ).length;
+    const photos = orderPhotos(order);
     return (
       <li
         className={`history-item${highlight ? ' is-last' : ''}`}
@@ -199,7 +216,12 @@ export default function HistoryPage({ identity }: HistoryPageProps) {
       >
         <div className="history-item-head">
           <div className="history-item-title">
-            <strong>#{order.number}</strong>
+            <strong className="history-order-title">
+              {order.title || `#${order.number}`}
+            </strong>
+            {order.title ? (
+              <span className="history-order-ref">#{order.number}</span>
+            ) : null}
             <span className={`history-status is-${order.status}`}>
               {statusLabel(order)}
             </span>
@@ -209,6 +231,39 @@ export default function HistoryPage({ identity }: HistoryPageProps) {
           </span>
         </div>
         <p className="history-item-dishes">{itemNames(order)}</p>
+        {order.rating != null || order.review || photos.length > 0 ? (
+          <div className="history-record" data-testid={`history-record-${order.id}`}>
+            {order.rating != null ? (
+              <span
+                className="history-rating"
+                aria-label={`评分 ${order.rating} 星`}
+              >
+                {[1, 2, 3, 4, 5].map((value) => (
+                  <Icon
+                    key={value}
+                    name="star"
+                    className={value <= (order.rating ?? 0) ? 'is-on' : ''}
+                  />
+                ))}
+              </span>
+            ) : null}
+            {order.review ? (
+              <p className="history-item-review">{order.review}</p>
+            ) : null}
+            {photos.length > 0 ? (
+              <div className="history-photo-strip" aria-label="用餐照片">
+                {photos.map((photo) => (
+                  <img
+                    key={photo.id}
+                    src={photo.url}
+                    alt="用餐照片"
+                    loading="lazy"
+                  />
+                ))}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
         {order.note ? (
           <p className="history-item-note">备注：{order.note}</p>
         ) : null}
@@ -218,13 +273,26 @@ export default function HistoryPage({ identity }: HistoryPageProps) {
             {missingCount > 0 ? ` · ${missingCount} 道已下架` : ''}
             {order.cancelReason ? ` · ${order.cancelReason}` : ''}
           </span>
-          <button
-            className="history-reorder-btn"
-            type="button"
-            onClick={() => reorder(order)}
-          >
-            <Icon name="refresh" /> 照旧来一份
-          </button>
+          <div className="history-item-actions">
+            {order.status === 'done' ? (
+              <button
+                className="history-record-btn"
+                type="button"
+                onClick={() => setRecordOrderId(order.id)}
+                data-testid={`edit-record-${order.id}`}
+              >
+                <Icon name="camera" />{' '}
+                {hasMealRecord(order) ? '编辑记录' : '写用餐记录'}
+              </button>
+            ) : null}
+            <button
+              className="history-reorder-btn"
+              type="button"
+              onClick={() => reorder(order)}
+            >
+              <Icon name="refresh" /> 照旧来一份
+            </button>
+          </div>
         </div>
       </li>
     );
@@ -314,6 +382,9 @@ export default function HistoryPage({ identity }: HistoryPageProps) {
                     <h2 id="lastMealTitle">上次吃得不错</h2>
                     <span>{formatDateTime(orderEndedAt(lastDone))}</span>
                   </div>
+                  {lastDone.title ? (
+                    <p className="history-last-title">{lastDone.title}</p>
+                  ) : null}
                   <div className="history-last-body">
                     <p className="history-last-dishes">{itemNames(lastDone)}</p>
                     <button
@@ -345,6 +416,17 @@ export default function HistoryPage({ identity }: HistoryPageProps) {
           )}
         </main>
       </div>
+
+      {recordOrder ? (
+        <MealRecordSheet
+          key={recordOrder.id}
+          order={recordOrder}
+          onClose={() => setRecordOrderId(null)}
+          onOrderUpdated={handleOrderRecordUpdated}
+          onSaved={() => setNotice('用餐记录已保存。')}
+          fallbackFocusSelector="#historyTitle"
+        />
+      ) : null}
 
       {confirm ? (
         <ConfirmDialog

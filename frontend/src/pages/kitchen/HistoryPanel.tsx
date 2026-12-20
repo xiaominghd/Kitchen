@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { api } from '../../lib/api';
+import { hasMealRecord } from '../../lib/orderRecord';
 import type { Order } from '../../types';
 import { HISTORY_LIMIT, isActiveStatus } from './constants';
 import {
@@ -8,6 +9,7 @@ import {
   isMissingOrConflictError,
   sortOrders
 } from './format';
+import { Icon } from './icons';
 import type { ConfirmOptions, OrdersSource, ToastType } from './types';
 
 export interface HistoryPanelProps {
@@ -22,6 +24,7 @@ export interface HistoryPanelProps {
   onSyncAll: () => Promise<boolean>;
   askConfirm: (options: ConfirmOptions) => Promise<boolean>;
   pushToast: (message: string, type?: ToastType) => void;
+  onOpenRecord: (order: Order) => void;
 }
 
 /** 后厨记录：从接单主屏挪到独立标签页，接单时只看见现在的这一单 / 几单。 */
@@ -32,7 +35,8 @@ export function HistoryPanel({
   onSyncOrders,
   onSyncAll,
   askConfirm,
-  pushToast
+  pushToast,
+  onOpenRecord
 }: HistoryPanelProps) {
   const ordersRef = useRef(orders);
   ordersRef.current = orders;
@@ -190,7 +194,10 @@ export function HistoryPanel({
                     </span>
                     <div className="k-history-main">
                       <div className="k-history-title">
-                        {itemsSummary || '（没有菜品记录）'}
+                        {order.title ? (
+                          <span className="k-history-order-title">{order.title}</span>
+                        ) : null}
+                        <span>{itemsSummary || '（没有菜品记录）'}</span>
                       </div>
                       <div className="k-history-meta">
                         {formatDateTime(when)}
@@ -198,6 +205,16 @@ export function HistoryPanel({
                           ? ` · ${extraParts.join(' · ')}`
                           : ''}
                       </div>
+                      {hasMealRecord(order) ? (
+                        <button
+                          className="k-history-record-btn"
+                          type="button"
+                          onClick={() => onOpenRecord(order)}
+                          data-testid={`history-record-${order.id}`}
+                        >
+                          <Icon name="book" /> 用餐记录
+                        </button>
+                      ) : null}
                     </div>
                     <span className="k-history-number">#{order.number}</span>
                   </div>

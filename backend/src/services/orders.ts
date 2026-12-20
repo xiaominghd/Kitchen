@@ -4,12 +4,17 @@ import { httpError, errorCode } from '../errors';
 import { assertWellFormedText, isWellFormedIdentifier, toStrictNumber } from '../validation';
 import type { Db } from '../db/sql';
 import { withTransaction } from '../db/transaction';
-import type { Order, OrderItem, OrderStatus, CancelledBy } from '../types';
+import type { Logger } from '../logger';
+import { parseImageDataUrl, removeOrderPhotoFileBestEffort, saveOrderPhoto } from './images';
+import type { Order, OrderItem, OrderPhoto, OrderStatus, CancelledBy } from '../types';
 
 export const ACTIVE_STATUSES: OrderStatus[] = ['pending', 'accepted', 'cooking'];
 const ALL_STATUSES = new Set<OrderStatus>(['pending', 'accepted', 'cooking', 'done', 'cancelled']);
 const SERVE_OPTIONS = new Set([0, 30, 60, 90, 120]);
 const HISTORY_LIMIT = 400;
+const MAX_ORDER_TITLE = 30;
+const MAX_ORDER_REVIEW = 300;
+const MAX_ORDER_PHOTOS = 6;
 
 type OrderAction = 'accept' | 'start' | 'finish';
 
@@ -25,6 +30,9 @@ interface OrderRow {
   table_id: string;
   table_name: string;
   note: string;
+  title: string;
+  rating: number | null;
+  review: string;
   serve_after_minutes: number;
   status: OrderStatus;
   created_at: Date | string;
@@ -47,6 +55,12 @@ interface OrderItemRow {
   qty: number;
 }
 
+interface OrderPhotoRow {
+  id: string;
+  order_id: string;
+  filename: string;
+}
+
 interface DishSnapshotRow {
   id: string;
   name: string;
@@ -64,6 +78,10 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
+function hasOwn(value: Record<string, unknown>, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(value, key);
+}
+
 function toIso(value: Date | string): string {
   if (value instanceof Date) return value.toISOString();
   return new Date(value).toISOString();
@@ -73,7 +91,11 @@ function optionalIso(value: Date | string | null): string | undefined {
   return value === null ? undefined : toIso(value);
 }
 
-function mapOrder(row: OrderRow, items: OrderItem[]): Order {
+function orderPhotoUrl(orderId: string, photoId: string): string {
+  return `/api/orders/${orderId}/photos/${photoId}`;
+}
+
+function mapOrder(row: OrderRow, items: OrderItem[], photos: OrderPhoto[]): Order {
   const order: Order = {
     id: row.id,
     number: row.number,
@@ -81,6 +103,10 @@ function mapOrder(row: OrderRow, items: OrderItem[]): Order {
     tableName: row.table_name,
     items,
     note: row.note,
+    title: row.title,
+    rating: row.rating,
+    review: row.review,
+    photos,
     serveAfterMinutes: row.serve_after_minutes,
     status: row.status,
     createdAt: toIso(row.created_at),
@@ -108,9 +134,9 @@ function mapOrder(row: OrderRow, items: OrderItem[]): Order {
 async function listOrders(db: Db, tableId?: string | null): Promise<Order[]> {
   const scoped = typeof tableId === 'string' && tableId.length > 0;
   const ordersResult = await db.query<OrderRow>(
-    `SELECT o.id, o.number, o.table_id, t.name AS table_name, o.note, o.serve_after_minutes,
-            o.status, o.created_at, o.updated_at, o.accepted_at, o.cooking_at, o.done_at,
-            o.cancelled_at, o.cancelled_by, o.cancel_reason, o.last_added_at
+    `SELECT o.id, o.number, o.table_id, t.name AS table_name, o.note, o.title, o.rating, o.review,
+            o.serve_after_minutes, o.status, o.created_at, o.updated_at, o.accepted_at,
+            o.cooking_at, o.done_at, o.cancelled_at, o.cancelled_by, o.cancel_reason, o.last_added_at
      FROM orders o
      JOIN dining_tables t ON t.id = o.table_id
      ${scoped ? 'WHERE o.table_id = $1' : ''}
@@ -119,12 +145,20 @@ async function listOrders(db: Db, tableId?: string | null): Promise<Order[]> {
   );
   if (ordersResult.rows.length === 0) return [];
 
+  const orderIds = ordersResult.rows.map((row) => row.id);
   const itemsResult = await db.query<OrderItemRow>(
     `SELECT order_id, dish_id, name, emoji, minutes, qty
      FROM order_items
      WHERE order_id = ANY($1::text[])
      ORDER BY order_id ASC, position ASC, id ASC`,
-    [ordersResult.rows.map((row) => row.id)]
+    [orderIds]
+  );
+  const photosResult = await db.query<OrderPhotoRow>(
+    `SELECT id, order_id, filename
+     FROM order_photos
+     WHERE order_id = ANY($1::text[])
+     ORDER BY order_id ASC, position ASC, id ASC`,
+    [orderIds]
   );
 
   const itemsByOrder = new Map<string, OrderItem[]>();
@@ -139,15 +173,27 @@ async function listOrders(db: Db, tableId?: string | null): Promise<Order[]> {
     });
     itemsByOrder.set(row.order_id, list);
   }
+  const photosByOrder = new Map<string, OrderPhoto[]>();
+  for (const row of photosResult.rows) {
+    const list = photosByOrder.get(row.order_id) ?? [];
+    list.push({ id: row.id, url: orderPhotoUrl(row.order_id, row.id) });
+    photosByOrder.set(row.order_id, list);
+  }
 
-  return ordersResult.rows.map((row) => mapOrder(row, itemsByOrder.get(row.id) ?? []));
+  return ordersResult.rows.map((row) =>
+    mapOrder(
+      row,
+      itemsByOrder.get(row.id) ?? [],
+      photosByOrder.get(row.id) ?? []
+    )
+  );
 }
 
 async function getOrderById(db: Db, id: string): Promise<Order | null> {
   const orderResult = await db.query<OrderRow>(
-    `SELECT o.id, o.number, o.table_id, t.name AS table_name, o.note, o.serve_after_minutes,
-            o.status, o.created_at, o.updated_at, o.accepted_at, o.cooking_at, o.done_at,
-            o.cancelled_at, o.cancelled_by, o.cancel_reason, o.last_added_at
+    `SELECT o.id, o.number, o.table_id, t.name AS table_name, o.note, o.title, o.rating, o.review,
+            o.serve_after_minutes, o.status, o.created_at, o.updated_at, o.accepted_at,
+            o.cooking_at, o.done_at, o.cancelled_at, o.cancelled_by, o.cancel_reason, o.last_added_at
      FROM orders o
      JOIN dining_tables t ON t.id = o.table_id
      WHERE o.id = $1`,
@@ -162,6 +208,12 @@ async function getOrderById(db: Db, id: string): Promise<Order | null> {
      ORDER BY position ASC, id ASC`,
     [id]
   );
+  const photosResult = await db.query<OrderPhotoRow>(
+    `SELECT id, order_id, filename
+     FROM order_photos WHERE order_id = $1
+     ORDER BY position ASC, id ASC`,
+    [id]
+  );
   const items = itemsResult.rows.map((item) => ({
     id: item.dish_id,
     name: item.name,
@@ -169,7 +221,11 @@ async function getOrderById(db: Db, id: string): Promise<Order | null> {
     minutes: item.minutes,
     qty: item.qty
   }));
-  return mapOrder(row, items);
+  const photos = photosResult.rows.map((photo) => ({
+    id: photo.id,
+    url: orderPhotoUrl(photo.order_id, photo.id)
+  }));
+  return mapOrder(row, items, photos);
 }
 
 function isPlainItem(value: unknown): value is Record<string, unknown> {
@@ -237,6 +293,41 @@ function cleanNote(value: unknown): string {
   return note;
 }
 
+function cleanOrderTitle(value: unknown): string {
+  if (value === undefined || value === null) return '';
+  if (typeof value !== 'string') {
+    throw httpError(400, '订单名称格式不正确。', 'BAD_ORDER_TITLE');
+  }
+  const title = value.replace(/[\r\n]+/g, ' ').trim();
+  assertWellFormedText(title, '订单名称', 'BAD_ORDER_TITLE');
+  if (title.length > MAX_ORDER_TITLE) {
+    throw httpError(400, `订单名称最多 ${MAX_ORDER_TITLE} 个字。`, 'BAD_ORDER_TITLE');
+  }
+  return title;
+}
+
+function cleanOrderRating(value: unknown): number | null {
+  if (value === null || value === '') return null;
+  const rating = toStrictNumber(value);
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+    throw httpError(400, '评分需要是 1 到 5 星。', 'BAD_ORDER_RATING');
+  }
+  return rating;
+}
+
+function cleanOrderReview(value: unknown): string {
+  if (value === undefined || value === null) return '';
+  if (typeof value !== 'string') {
+    throw httpError(400, '用餐记录格式不正确。', 'BAD_ORDER_REVIEW');
+  }
+  const review = value.replace(/\r\n/g, '\n').trim();
+  assertWellFormedText(review, '用餐记录', 'BAD_ORDER_REVIEW');
+  if (review.length > MAX_ORDER_REVIEW) {
+    throw httpError(400, `用餐记录最多 ${MAX_ORDER_REVIEW} 个字。`, 'BAD_ORDER_REVIEW');
+  }
+  return review;
+}
+
 function normalizeServeAfter(value: unknown): number {
   if (value === undefined || value === null) return 0;
   const minutes = toStrictNumber(value);
@@ -300,6 +391,18 @@ function assertCodeAllowed(orderTableId: string, scope: OrderScope): void {
   }
 }
 
+function assertCanEditRecord(scope: OrderScope): void {
+  if (scope.isAdmin) {
+    throw httpError(403, '只有点餐方可以填写用餐记录。', 'FORBIDDEN');
+  }
+}
+
+function assertRecordEditable(status: OrderStatus): void {
+  if (status === 'cancelled') {
+    throw httpError(409, '这一单已经取消，不能填写用餐记录。', 'ORDER_CANCELLED');
+  }
+}
+
 function scopeTableForQuery(scope: OrderScope): string | null {
   if (scope.isAdmin) return null;
   if (!scope.tableId) {
@@ -310,9 +413,13 @@ function scopeTableForQuery(scope: OrderScope): string | null {
 
 export class OrderService {
   private readonly pool: Pool;
+  private readonly uploadDir: string;
+  private readonly logger: Logger;
 
-  constructor(options: { pool: Pool }) {
+  constructor(options: { pool: Pool; uploadDir: string; logger: Logger }) {
     this.pool = options.pool;
+    this.uploadDir = options.uploadDir;
+    this.logger = options.logger;
   }
 
   async listOrders(scope: OrderScope = ADMIN_SCOPE): Promise<Order[]> {
@@ -321,6 +428,39 @@ export class OrderService {
 
   async getOrder(id: string): Promise<Order | null> {
     return getOrderById(this.pool, id);
+  }
+
+  async getOrderForScope(id: string, scope: OrderScope): Promise<Order> {
+    if (!isWellFormedIdentifier(id)) {
+      throw httpError(404, '没有找到这一单。', 'ORDER_NOT_FOUND');
+    }
+    const order = await this.getOrder(id);
+    if (!order) {
+      throw httpError(404, '没有找到这一单。', 'ORDER_NOT_FOUND');
+    }
+    assertCodeAllowed(order.tableId, scope);
+    return order;
+  }
+
+  async getPhotoFilename(
+    orderId: string,
+    photoId: string,
+    scope: OrderScope
+  ): Promise<string | null> {
+    if (!isWellFormedIdentifier(orderId) || !isWellFormedIdentifier(photoId)) {
+      return null;
+    }
+    const result = await this.pool.query<{ filename: string; table_id: string }>(
+      `SELECT p.filename, o.table_id
+       FROM order_photos p
+       JOIN orders o ON o.id = p.order_id
+       WHERE p.id = $2 AND p.order_id = $1`,
+      [orderId, photoId]
+    );
+    const row = result.rows[0];
+    if (!row) return null;
+    assertCodeAllowed(row.table_id, scope);
+    return row.filename;
   }
 
   async createOrder(
@@ -595,11 +735,181 @@ export class OrderService {
     });
   }
 
-  async clearHistory(): Promise<Order[]> {
+  async updateRecord(
+    orderId: string,
+    input: unknown,
+    scope: OrderScope = ADMIN_SCOPE
+  ): Promise<{ order: Order; orders: Order[] }> {
+    if (!isPlainObject(input)) {
+      throw httpError(400, '请求格式不正确。', 'BAD_JSON');
+    }
+    if (!isWellFormedIdentifier(orderId)) {
+      throw httpError(404, '没有找到这一单。', 'ORDER_NOT_FOUND');
+    }
+    if (!hasOwn(input, 'title') && !hasOwn(input, 'rating') && !hasOwn(input, 'review')) {
+      throw httpError(400, '缺少用餐记录内容。', 'BAD_ORDER_RECORD');
+    }
+
     return withTransaction(this.pool, async (client) => {
+      const orderResult = await client.query<{
+        status: OrderStatus;
+        table_id: string;
+        title: string;
+        rating: number | null;
+        review: string;
+      }>(
+        'SELECT status, table_id, title, rating, review FROM orders WHERE id = $1 FOR UPDATE',
+        [orderId]
+      );
+      const orderRow = orderResult.rows[0];
+      if (!orderRow) throw httpError(404, '没有找到这一单。', 'ORDER_NOT_FOUND');
+      assertCodeAllowed(orderRow.table_id, scope);
+      assertCanEditRecord(scope);
+      assertRecordEditable(orderRow.status);
+
+      const title = hasOwn(input, 'title') ? cleanOrderTitle(input.title) : orderRow.title;
+      const rating = hasOwn(input, 'rating') ? cleanOrderRating(input.rating) : orderRow.rating;
+      const review = hasOwn(input, 'review') ? cleanOrderReview(input.review) : orderRow.review;
+
+      await client.query(
+        'UPDATE orders SET title = $2, rating = $3, review = $4, updated_at = now() WHERE id = $1',
+        [orderId, title, rating, review]
+      );
+      return readOrderState(client, orderId, scopeTableForQuery(scope));
+    });
+  }
+
+  async addPhoto(
+    orderId: string,
+    input: unknown,
+    scope: OrderScope = ADMIN_SCOPE
+  ): Promise<{ order: Order; orders: Order[] }> {
+    if (!isPlainObject(input)) {
+      throw httpError(400, '请求格式不正确。', 'BAD_JSON');
+    }
+    if (!isWellFormedIdentifier(orderId)) {
+      throw httpError(404, '没有找到这一单。', 'ORDER_NOT_FOUND');
+    }
+    const image = parseImageDataUrl(input.imageData);
+    let savedFilename: string | null = null;
+
+    try {
+      return await withTransaction(this.pool, async (client) => {
+        const orderResult = await client.query<{ status: OrderStatus; table_id: string }>(
+          'SELECT status, table_id FROM orders WHERE id = $1 FOR UPDATE',
+          [orderId]
+        );
+        const orderRow = orderResult.rows[0];
+        if (!orderRow) throw httpError(404, '没有找到这一单。', 'ORDER_NOT_FOUND');
+        assertCodeAllowed(orderRow.table_id, scope);
+        assertCanEditRecord(scope);
+        assertRecordEditable(orderRow.status);
+
+        const countResult = await client.query<{ count: number }>(
+          'SELECT COUNT(*)::int AS count FROM order_photos WHERE order_id = $1',
+          [orderId]
+        );
+        if ((countResult.rows[0]?.count ?? 0) >= MAX_ORDER_PHOTOS) {
+          throw httpError(409, `每单最多 ${MAX_ORDER_PHOTOS} 张照片。`, 'PHOTO_LIMIT');
+        }
+
+        const filename = await saveOrderPhoto(this.uploadDir, image);
+        savedFilename = filename;
+        const photoId = `photo_${crypto.randomUUID()}`;
+        const positionResult = await client.query<{ position: number }>(
+          `SELECT COALESCE(MAX(position), -1) + 1 AS position
+           FROM order_photos WHERE order_id = $1`,
+          [orderId]
+        );
+        await client.query(
+          `INSERT INTO order_photos (id, order_id, filename, position)
+           VALUES ($1, $2, $3, $4)`,
+          [photoId, orderId, filename, positionResult.rows[0]?.position ?? 0]
+        );
+        await client.query('UPDATE orders SET updated_at = now() WHERE id = $1', [orderId]);
+        return readOrderState(client, orderId, scopeTableForQuery(scope));
+      });
+    } catch (error) {
+      if (savedFilename) {
+        await removeOrderPhotoFileBestEffort(
+          this.uploadDir,
+          savedFilename,
+          this.logger,
+          '新增用餐照片失败，'
+        );
+      }
+      throw error;
+    }
+  }
+
+  async removePhoto(
+    orderId: string,
+    photoId: string,
+    scope: OrderScope = ADMIN_SCOPE
+  ): Promise<{ order: Order; orders: Order[] }> {
+    if (!isWellFormedIdentifier(orderId) || !isWellFormedIdentifier(photoId)) {
+      throw httpError(404, '没有找到这张照片。', 'PHOTO_NOT_FOUND');
+    }
+
+    const result = await withTransaction(this.pool, async (client) => {
+      const orderResult = await client.query<{ status: OrderStatus; table_id: string }>(
+        'SELECT status, table_id FROM orders WHERE id = $1 FOR UPDATE',
+        [orderId]
+      );
+      const orderRow = orderResult.rows[0];
+      if (!orderRow) throw httpError(404, '没有找到这一单。', 'ORDER_NOT_FOUND');
+      assertCodeAllowed(orderRow.table_id, scope);
+      assertCanEditRecord(scope);
+      assertRecordEditable(orderRow.status);
+
+      const photoResult = await client.query<{ filename: string }>(
+        'SELECT filename FROM order_photos WHERE id = $2 AND order_id = $1',
+        [orderId, photoId]
+      );
+      const photo = photoResult.rows[0];
+      if (!photo) throw httpError(404, '没有找到这张照片。', 'PHOTO_NOT_FOUND');
+
+      await client.query('DELETE FROM order_photos WHERE id = $2 AND order_id = $1', [
+        orderId,
+        photoId
+      ]);
+      await client.query('UPDATE orders SET updated_at = now() WHERE id = $1', [orderId]);
+      const state = await readOrderState(client, orderId, scopeTableForQuery(scope));
+      return { ...state, filename: photo.filename };
+    });
+
+    await removeOrderPhotoFileBestEffort(
+      this.uploadDir,
+      result.filename,
+      this.logger,
+      '删除用餐照片时，'
+    );
+    return { order: result.order, orders: result.orders };
+  }
+
+  async clearHistory(): Promise<Order[]> {
+    let filenames: string[] = [];
+    const orders = await withTransaction(this.pool, async (client) => {
+      const photosResult = await client.query<{ filename: string }>(
+        `SELECT p.filename
+         FROM order_photos p
+         JOIN orders o ON o.id = p.order_id
+         WHERE o.status IN ('done', 'cancelled')`
+      );
+      filenames = photosResult.rows.map((row) => row.filename);
       await client.query("DELETE FROM orders WHERE status IN ('done', 'cancelled')");
       return listOrders(client);
     });
+
+    for (const filename of filenames) {
+      await removeOrderPhotoFileBestEffort(
+        this.uploadDir,
+        filename,
+        this.logger,
+        '清空历史记录时，'
+      );
+    }
+    return orders;
   }
 }
 

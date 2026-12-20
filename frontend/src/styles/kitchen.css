@@ -2687,3 +2687,186 @@
     font-size: 10.5px;
   }
 }
+
+/* 订单用餐记录（后厨只读） */
+.k-ticket-record-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border: 1px solid #ecc389;
+  border-radius: 5px;
+  background: #fff4dc;
+  color: #8a5a00;
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.k-ticket-record-btn:hover {
+  background: #ffe9bd;
+}
+
+.k-ticket-record-btn .k-icon {
+  width: 13px;
+  height: 13px;
+}
+
+.k-ticket-title {
+  margin: 10px 0 0;
+  color: var(--paper-ink);
+  font-family: var(--font-serif);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.k-history-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.k-history-order-title {
+  color: var(--k-text);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.k-history-record-btn {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 5px;
+  margin-top: 8px;
+  padding: 4px 9px;
+  border: 1px solid var(--k-line);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--k-orange-bright);
+  font-size: 11px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.k-history-record-btn:hover {
+  border-color: var(--k-line-strong);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.k-history-record-btn .k-icon {
+  width: 13px;
+  height: 13px;
+}
+
+.k-record-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.k-record-kicker {
+  color: var(--k-muted);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+}
+
+.k-record-name {
+  margin: 0;
+  color: var(--k-text);
+  font-family: var(--font-serif);
+  font-size: 22px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.k-record-meta {
+  color: var(--k-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.k-record-rating {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--k-faint);
+}
+
+.k-record-rating .k-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.k-record-rating .k-icon.is-on {
+  color: #f2bf5e;
+  fill: currentColor;
+}
+
+.k-record-rating span {
+  margin-left: 5px;
+  color: var(--k-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.k-record-review {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--k-line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.025);
+  color: var(--k-text-soft);
+  font-size: 13.5px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.k-record-photos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+}
+
+.k-record-photos img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  border: 1px solid var(--k-line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  object-fit: cover;
+}
+
+.k-record-dishes {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 0;
+  color: var(--k-muted);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.k-record-dishes .k-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+}
+
+.k-record-empty {
+  margin: 0;
+  padding: 12px;
+  border: 1px dashed var(--k-line);
+  border-radius: 10px;
+  color: var(--k-muted);
+  font-size: 12.5px;
+  text-align: center;
+}
