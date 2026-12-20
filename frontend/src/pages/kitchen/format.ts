@@ -117,10 +117,6 @@ function normalizeDishRecord(raw: UnknownRecord): Dish | null {
     }
   }
 
-  const steps = Array.isArray(raw.steps)
-    ? raw.steps.filter((step): step is string => typeof step === 'string')
-    : [];
-
   const rawCalories = raw.calories;
   const calories =
     typeof rawCalories === 'number' &&
@@ -142,14 +138,13 @@ function normalizeDishRecord(raw: UnknownRecord): Dish | null {
     colors: safeColors(raw.colors),
     image: typeof raw.image === 'string' && raw.image.trim() ? raw.image : null,
     ingredients,
-    calories,
-    steps
+    calories
   };
 }
 
 /**
  * 把 GET /api/menu 或 SSE menu 载荷规范化为页面内部使用的菜单快照。
- * 旧菜品缺少 image / ingredients / calories / steps 时补空默认值。
+ * 旧菜品缺少 image / ingredients / calories 时补空默认值。
  */
 export function normalizeMenu(snapshot: {
   categories?: unknown;

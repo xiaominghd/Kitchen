@@ -22,7 +22,6 @@ export interface Dish {
   image: string | null;
   ingredients: DishIngredient[];
   calories: number | null;
-  steps: string[];
 }
 
 export interface MenuSnapshot {
@@ -71,7 +70,7 @@ export interface AiDishInput {
 }
 
 export interface AiDishDetails {
+  description: string;
   ingredients: DishIngredient[];
   calories: number;
-  steps: string[];
 }

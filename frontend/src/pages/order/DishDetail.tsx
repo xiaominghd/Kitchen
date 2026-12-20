@@ -16,7 +16,7 @@ export interface DishDetailProps {
 
 /**
  * 菜品详情弹层：桌面居中弹窗、手机底部抽屉。
- * 图片/配料/热量/步骤都来自同一份菜单数据，菜单 SSE 更新时详情同步刷新。
+ * 图片/简介/配料/热量都来自同一份菜单数据，菜单 SSE 更新时详情同步刷新。
  */
 export default function DishDetail({
   dish,
@@ -31,7 +31,6 @@ export default function DishDetail({
   const image = useDishImage(dish.image);
   const style = artStyle(dish.colors);
   const ingredients = Array.isArray(dish.ingredients) ? dish.ingredients : [];
-  const steps = Array.isArray(dish.steps) ? dish.steps : [];
   const calories = dish.calories;
   const minutes = Number(dish.minutes) || 10;
 
@@ -110,13 +109,20 @@ export default function DishDetail({
               </span>
             </div>
 
-            {dish.description ? (
-              <p className="dish-detail-desc">{dish.description}</p>
-            ) : (
-              <p className="dish-detail-desc dish-detail-desc-empty">
-                这道菜还没有写介绍，先看看配料和做法吧。
-              </p>
-            )}
+            <section
+              className="dish-detail-section dish-detail-intro"
+              aria-labelledby="dish-detail-intro-title"
+              data-testid="dish-detail-intro"
+            >
+              <h3 id="dish-detail-intro-title">简介</h3>
+              {dish.description ? (
+                <p className="dish-detail-desc">{dish.description}</p>
+              ) : (
+                <p className="dish-detail-desc dish-detail-desc-empty">
+                  这道菜还没有写简介。
+                </p>
+              )}
+            </section>
 
             <section
               className="dish-detail-section"
@@ -159,25 +165,6 @@ export default function DishDetail({
                 </ul>
               ) : (
                 <p className="dish-detail-empty">配料信息还没有补充</p>
-              )}
-            </section>
-
-            <section
-              className="dish-detail-section"
-              aria-labelledby="dish-detail-steps-title"
-              data-testid="dish-detail-steps"
-            >
-              <h3 id="dish-detail-steps-title">制作方法</h3>
-              {steps.length > 0 ? (
-                <ol className="step-list">
-                  {steps.map((step, index) => (
-                    <li className="step-item" key={index}>
-                      {step}
-                    </li>
-                  ))}
-                </ol>
-              ) : (
-                <p className="dish-detail-empty">制作方法还没有补充</p>
               )}
             </section>
 

@@ -31,8 +31,6 @@ const MAX_DIFFICULTY = 12;
 const MAX_INGREDIENTS = 20;
 const MAX_INGREDIENT_NAME = 30;
 const MAX_INGREDIENT_AMOUNT = 30;
-const MAX_STEPS = 20;
-const MAX_STEP_LENGTH = 500;
 const MAX_CALORIES = 5000;
 
 const COLOR_PATTERN = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
@@ -66,7 +64,6 @@ interface DishRow {
   image: string | null;
   ingredients: unknown;
   calories: number | null;
-  steps: unknown;
   position: number;
 }
 
@@ -182,29 +179,6 @@ function readCalories(value: unknown): number | null {
   return numeric;
 }
 
-function readSteps(value: unknown): string[] {
-  if (!Array.isArray(value)) {
-    throw httpError(400, '制作方法格式不正确。', 'BAD_STEPS');
-  }
-  if (value.length > MAX_STEPS) {
-    throw httpError(400, `制作方法最多 ${MAX_STEPS} 步。`, 'BAD_STEPS');
-  }
-  return value.map((step) => {
-    if (typeof step !== 'string') {
-      throw httpError(400, '制作方法格式不正确。', 'BAD_STEPS');
-    }
-    const text = step.trim();
-    assertWellFormedText(text, '制作方法', 'BAD_STEPS');
-    if (!text) {
-      throw httpError(400, '每一步制作方法不能为空。', 'BAD_STEPS');
-    }
-    if (text.length > MAX_STEP_LENGTH) {
-      throw httpError(400, `每一步制作方法最多 ${MAX_STEP_LENGTH} 个字。`, 'BAD_STEPS');
-    }
-    return text;
-  });
-}
-
 function readImageInstruction(input: Record<string, unknown>): ImageInstruction {
   if (hasOwn(input, 'image')) {
     throw httpError(400, '图片只能通过 imageData 上传或 removeImage 移除，不能直接设置 image。', 'IMAGE_FIELD_FORBIDDEN');
@@ -241,8 +215,7 @@ function buildDish(
     ? {
         ...existing,
         colors: [...existing.colors],
-        ingredients: existing.ingredients.map((item) => ({ ...item })),
-        steps: [...existing.steps]
+        ingredients: existing.ingredients.map((item) => ({ ...item }))
       }
     : {
         id: `dish_${crypto.randomUUID()}`,
@@ -256,8 +229,7 @@ function buildDish(
         colors: [...DEFAULT_COLORS],
         image: null,
         ingredients: [],
-        calories: null,
-        steps: []
+        calories: null
       };
 
   if (hasOwn(input, 'id') && input.id !== undefined && input.id !== null) {
@@ -335,9 +307,6 @@ function buildDish(
   if (hasOwn(input, 'calories')) {
     dish.calories = readCalories(input.calories);
   }
-  if (hasOwn(input, 'steps')) {
-    dish.steps = readSteps(input.steps);
-  }
 
   const imageInstruction = readImageInstruction(input);
   if (imageInstruction.kind === 'remove') {
@@ -412,11 +381,6 @@ function asIngredients(value: unknown): DishIngredient[] {
     }));
 }
 
-function asSteps(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return value.filter((item): item is string => typeof item === 'string');
-}
-
 function mapDishRow(row: DishRow): Dish {
   return {
     id: row.id,
@@ -430,14 +394,13 @@ function mapDishRow(row: DishRow): Dish {
     colors: asColors(row.colors),
     image: row.image,
     ingredients: asIngredients(row.ingredients),
-    calories: row.calories,
-    steps: asSteps(row.steps)
+    calories: row.calories
   };
 }
 
 const DISH_COLUMNS = `
   id, name, emoji, category_id AS category, description, tag, minutes, difficulty,
-  colors, image, ingredients, calories, steps, position
+  colors, image, ingredients, calories, position
 `;
 
 async function readMenu(client: PoolClient): Promise<MenuSnapshot> {
@@ -580,8 +543,8 @@ export class MenuService {
         await client.query(
           `INSERT INTO dishes
             (id, name, emoji, category_id, description, tag, difficulty, minutes, colors,
-             image, ingredients, calories, steps, position)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11::jsonb, $12, $13::jsonb, $14)`,
+             image, ingredients, calories, position)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11::jsonb, $12, $13)`,
           [
             built.dish.id,
             built.dish.name,
@@ -595,7 +558,6 @@ export class MenuService {
             built.dish.image,
             JSON.stringify(built.dish.ingredients),
             built.dish.calories,
-            JSON.stringify(built.dish.steps),
             positionResult.rows[0].position
           ]
         );
@@ -643,7 +605,6 @@ export class MenuService {
              image = $10,
              ingredients = $11::jsonb,
              calories = $12,
-             steps = $13::jsonb,
              updated_at = now()
            WHERE id = $1`,
           [
@@ -658,8 +619,7 @@ export class MenuService {
             JSON.stringify(built.dish.colors),
             built.dish.image,
             JSON.stringify(built.dish.ingredients),
-            built.dish.calories,
-            JSON.stringify(built.dish.steps)
+            built.dish.calories
           ]
         );
 

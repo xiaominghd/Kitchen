@@ -144,16 +144,6 @@ function normalizeIngredients(value: unknown): DishIngredient[] {
   return ingredients;
 }
 
-function normalizeSteps(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  const steps: string[] = [];
-  for (const raw of value) {
-    const step = asTrimmedString(raw);
-    if (step) steps.push(step);
-  }
-  return steps;
-}
-
 function normalizeCalories(value: unknown): number | null {
   if (typeof value === 'number') {
     return Number.isFinite(value) && value >= 0 ? value : null;
@@ -231,8 +221,7 @@ export function normalizeMenuPayload(data: unknown): NormalizedMenu {
       colors: normalizeColors(raw.colors),
       image: image || null,
       ingredients: normalizeIngredients(raw.ingredients),
-      calories: normalizeCalories(raw.calories),
-      steps: normalizeSteps(raw.steps)
+      calories: normalizeCalories(raw.calories)
     });
   }
 
@@ -261,8 +250,7 @@ export function menuSignature(menu: NormalizedMenu): string {
         ingredient.name,
         ingredient.amount
       ]),
-      dish.calories,
-      dish.steps
+      dish.calories
     ])
   });
 }

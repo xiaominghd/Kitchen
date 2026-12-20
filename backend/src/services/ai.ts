@@ -13,8 +13,7 @@ const MAX_CALORIES = 5000;
 const MAX_INGREDIENTS = 20;
 const MAX_INGREDIENT_NAME = 30;
 const MAX_INGREDIENT_AMOUNT = 30;
-const MAX_STEPS = 20;
-const MAX_STEP_LENGTH = 500;
+const MAX_DESCRIPTION = 200;
 
 const DEFAULT_RATE_LIMIT_MAX = 20;
 const DEFAULT_RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
@@ -25,9 +24,9 @@ const ingredientOutputSchema = z.object({
 });
 
 const outputSchema = z.object({
+  description: z.string(),
   ingredients: z.array(ingredientOutputSchema).min(1).max(MAX_INGREDIENTS),
-  calories: z.union([z.number(), z.string()]),
-  steps: z.array(z.string()).min(1).max(MAX_STEPS)
+  calories: z.union([z.number(), z.string()])
 });
 
 interface AiConfig {
@@ -187,29 +186,25 @@ function parseAiOutput(content: string): AiDishDetails {
     throw httpError(502, 'AI 返回内容格式不正确，请稍后重试。', 'AI_BAD_RESPONSE');
   }
 
-  const steps: string[] = [];
-  for (const step of parsed.data.steps) {
-    const text = step.trim();
-    if (!text || text.length > MAX_STEP_LENGTH || !isWellFormedText(text)) {
-      throw httpError(502, 'AI 返回内容格式不正确，请稍后重试。', 'AI_BAD_RESPONSE');
-    }
-    steps.push(text);
+  const description = parsed.data.description.trim();
+  if (!description || description.length > MAX_DESCRIPTION || !isWellFormedText(description)) {
+    throw httpError(502, 'AI 返回内容格式不正确，请稍后重试。', 'AI_BAD_RESPONSE');
   }
 
-  return { ingredients, calories: rawCalories, steps };
+  return { description, ingredients, calories: rawCalories };
 }
 
 function systemPrompt(): string {
   return [
     '你是一名细心、务实的家庭菜谱助手。',
-    '请根据用户给出的菜品文字资料，生成配料、每份热量估算和制作步骤。',
+    '请根据用户给出的菜品文字资料，写一段简短的菜品简介，并生成配料和每份热量估算。',
     '只输出一个 JSON 对象，不要输出 Markdown 代码块、解释或任何额外文字。',
     'JSON 结构必须严格为：',
-    '{"ingredients":[{"name":"食材名","amount":"用量"}],"calories":0,"steps":["步骤一"]}',
+    '{"description":"简短介绍","ingredients":[{"name":"食材名","amount":"用量"}],"calories":0}',
     '要求：',
+    '- description 为 1 到 2 句自然的中文，介绍口味、特点或适合的场景，不超过 80 个字；不要写具体做法或步骤；',
     '- ingredients 为 3 到 10 项中文配料，name 必填，amount 尽量给出用量；',
     '- calories 是每份约多少千卡的整数，范围 0 到 5000；',
-    '- steps 为 3 到 12 个中文步骤，按烹饪顺序排列；',
     '- 不要编造无法从菜名判断的昂贵或罕见食材，不要输出医疗或营养建议。'
   ].join('\n');
 }
@@ -223,7 +218,7 @@ function userPrompt(input: AiDishInput): string {
     `难度：${input.difficulty || '（未填写）'}`,
     `时间：${input.minutes === undefined ? '（未填写）' : `${input.minutes} 分钟`}`,
     '',
-    '请生成这道菜的配料、热量和制作方法，返回约定格式的 JSON。'
+    '请生成这道菜的简介、配料和热量，返回约定格式的 JSON。'
   ].join('\n');
 }
 

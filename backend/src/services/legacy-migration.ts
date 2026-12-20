@@ -40,7 +40,6 @@ interface LegacyDish {
   image: null;
   ingredients: DishIngredient[];
   calories: number | null;
-  steps: string[];
   position: number;
 }
 
@@ -140,18 +139,6 @@ function normalizeCalories(value: unknown): number | null {
   return numeric;
 }
 
-function normalizeSteps(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  const result: string[] = [];
-  for (const raw of value.slice(0, 20)) {
-    if (typeof raw !== 'string') continue;
-    const step = sanitizeText(raw).trim();
-    if (!step) continue;
-    result.push(step.length > 500 ? step.slice(0, 500) : step);
-  }
-  return result;
-}
-
 function normalizeMenu(
   raw: Record<string, unknown>,
   logger: Logger
@@ -210,7 +197,6 @@ function normalizeMenu(
       image: null,
       ingredients: normalizeIngredients(entry.ingredients),
       calories: normalizeCalories(entry.calories),
-      steps: normalizeSteps(entry.steps),
       position: dishes.length
     });
     dishIds.add(id);
@@ -458,8 +444,8 @@ export async function migrateLegacyData(options: {
       const inserted = await client.query(
         `INSERT INTO dishes
           (id, name, emoji, category_id, description, tag, difficulty, minutes, colors,
-           image, ingredients, calories, steps, position)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11::jsonb, $12, $13::jsonb, $14)
+           image, ingredients, calories, position)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11::jsonb, $12, $13)
          ON CONFLICT DO NOTHING`,
         [
           dish.id,
@@ -474,7 +460,6 @@ export async function migrateLegacyData(options: {
           dish.image,
           JSON.stringify(dish.ingredients),
           dish.calories,
-          JSON.stringify(dish.steps),
           dish.position
         ]
       );

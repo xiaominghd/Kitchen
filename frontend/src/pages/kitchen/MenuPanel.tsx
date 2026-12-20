@@ -443,11 +443,6 @@ export function MenuPanel({
                             {dish.ingredients.length} 项配料
                           </span>
                         ) : null}
-                        {dish.steps.length > 0 ? (
-                          <span className="k-dish-meta-item">
-                            {dish.steps.length} 步做法
-                          </span>
-                        ) : null}
                       </div>
                       <div className="k-dish-actions">
                         <button

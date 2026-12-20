@@ -101,7 +101,8 @@ API Key 只从服务器配置文件读取，不返回浏览器、不写入日志
 - `categories`、`dishes`、`orders`、`order_items`、`app_meta`
 - 访问控制表：`dining_tables`（点餐的地方）、`access_codes`（长期码/临时码）、`order_sessions`（点餐会话）、`admin_sessions`（后厨会话）；默认创建一个 `home` / “小两口食堂”
 - 分类名 1–16 字；菜名 1–30 字；旧描述/标签/难度/分钟/颜色校验保留
-- 菜品新字段：`image`（null 或 `/uploads/dishes/...`）、`ingredients` jsonb、`calories` 整数 0–5000 或 null、`steps` jsonb
+- 菜品新字段：`image`（null 或 `/uploads/dishes/...`）、`ingredients` jsonb、`calories` 整数 0–5000 或 null
+- `dishes.steps` 旧列保留在数据库里用于回滚，但菜单 API 不再返回、编辑接口不再读写，AI 也不再生成制作方法
 - `orders` 新增 `table_id`（迁移时旧订单全部归入 `home`）；`active_slot` 生成列 + 唯一索引 `orders_one_active_table_unique`，**每个地方**同一时刻允许一个 `pending/accepted/cooking` 订单
 - 升级时会删除旧约束 `orders_one_active_unique` 并创建按 `table_id` 的新唯一索引；迁移可重复执行
 - 订单号来自 PostgreSQL 序列 `order_number_seq`；全新数据库从 1001 开始
@@ -120,7 +121,7 @@ npm run migrate:legacy
 迁移脚本读取 `menu.json` 和 `orders.json`：
 
 - 保留分类/菜品/订单 id、订单号、时间、状态、items 快照、备注、serveAfter、取消信息
-- 旧菜品补齐 `image=null`、`ingredients=[]`、`calories=null`、`steps=[]`；如果旧菜单已经带有合法的配料/热量/步骤则保留
+- 旧菜品补齐 `image=null`、`ingredients=[]`、`calories=null`，保留合法的配料/热量；旧制作方法不再导入
 - 无法识别的订单状态、无有效菜品、时间非法等坏数据记录日志后跳过；多个活动单只导入第一条，避免违反唯一约束
 - 订单号序列推进到 `max(旧 nextNumber, max(number)+1)`，且不会倒退
 - 旧图片文件不随 JSON 迁移，迁移后的 `image` 统一为 null（旧系统数据没有图片时无影响）
@@ -167,7 +168,7 @@ npm run migrate:legacy
 | GET | `/api/admin/events` | 后厨 SSE：收到全部订单 |
 | GET | `/api/notify/status` | 后厨。PushPlus 启用/角色配置状态，不返回 token |
 | GET | `/api/ai/status` | 后厨。`{ok, provider, enabled, configured, model}` |
-| POST | `/api/ai/dish-details` | 后厨。AI 生成配料/热量/步骤草稿 |
+| POST | `/api/ai/dish-details` | 后厨。AI 生成简介/配料/热量草稿 |
 | GET | `/uploads/dishes/:filename` | 公开只读图片，禁止目录列举和路径穿越 |
 
 除表里标注“公开”的接口外，`/api/*` 都要带有效的点餐会话或后厨会话 Cookie：
@@ -190,13 +191,13 @@ npm run migrate:legacy
 
 ### 菜单字段与校验
 
-- 旧字段全部保留；新字段返回并支持保存：`image`、`ingredients`、`calories`、`steps`
-- 配料最多 20 项，配料名称必填、名称/用量各最多 30 字；步骤最多 20 步，每步最多 500 字；热量为 0–5000 的整数，空值表示未知
+- 旧字段全部保留；新字段返回并支持保存：`image`、`ingredients`、`calories`；`description` 作为菜品简介展示
+- 配料最多 20 项，配料名称必填、名称/用量各最多 30 字；热量为 0–5000 的整数，空值表示未知；简介最多 200 字
 - 分类名称最多 16 字；菜名最多 30 字；做菜时间 1–240；配色必须是两个十六进制颜色
-- 名称/描述/标签/步骤等文本拒绝 NUL 和未配对 UTF-16 代理项；数据库不接受 NUL，API 不再返回 500
-- AI 返回空白热量字符串时按 `AI_BAD_RESPONSE`（502）处理，不会落成 0
+- 名称/简介/标签等文本拒绝 NUL 和未配对 UTF-16 代理项；数据库不接受 NUL，API 不再返回 500
+- AI 返回空白热量字符串或缺少简介时按 `AI_BAD_RESPONSE`（502）处理，不会落成 0
 - 客户端不能直接提交 `image` 字段；只接受 `imageData` 或 `removeImage: true`
-- 新建菜品未传新字段时使用默认值：`image=null`、`ingredients=[]`、`calories=null`、`steps=[]`
+- 新建菜品未传新字段时使用默认值：`image=null`、`ingredients=[]`、`calories=null`、`description=''`
 - 新建菜品未传 `minutes` 时沿用旧 API 规则为 10 分钟；数据库列默认值仍为架构文档规定的 30，迁移脚本对旧缺失/非法值回退为 10
 - 分类至少保留一个；有菜品的分类不可删除（已用事务锁保证并发删除最后一个分类时只有一次成功）
 
@@ -246,7 +247,8 @@ npm run migrate:legacy
 - `name` 必填；仅发送上述菜品文本资料，不发送用户/订单数据或图片
 - 官方请求地址为 `${baseUrl}/chat/completions`，默认 `baseUrl=https://api.deepseek.com`
 - 默认 `model=deepseek-flash`，`thinking.type=disabled`，`response_format.type=json_object`，`max_tokens=2048`，`stream=false`
-- 成功：`{ok:true, ingredients:[{name,amount}], calories, steps:[...]}`
+- 成功：`{ok:true, description, ingredients:[{name,amount}], calories}`
+- `description` 为简介（1–2 句、不超过 80 字，服务端上限 200 字）；不生成制作方法；`AI_BAD_RESPONSE` 也覆盖缺少简介的情况
 - 错误码稳定：`AI_NOT_CONFIGURED`、`AI_DISABLED`（503）、`AI_TIMEOUT`（504）、`AI_UPSTREAM_ERROR`、`AI_BAD_RESPONSE`（502）、`AI_RATE_LIMITED`（429，带 `Retry-After`）、`BAD_AI_REQUEST`（400）
 - 不返回上游响应体、请求头、API Key；服务端日志也只记录状态/错误类型
 - 默认每个 IP 每 10 分钟 20 次，进程内存固定窗口；多实例部署时需要改成共享限流（当前单实例 Compose 适用）
@@ -278,7 +280,7 @@ npm test
 
 - 健康检查、通知/AI 状态、安全头、JSON 限额、错误码
 - 旧数据迁移、字段保留、坏数据跳过、重复执行、序列推进
-- 菜单/分类 CRUD、旧校验、配料/热量/步骤
+- 菜单/分类 CRUD、旧校验、配料/热量/简介
 - 订单创建/加菜合并/状态机/并发唯一活动单/订单号/历史 400 条/清空历史
 - SSE 初始推送与多客户端广播
 - PushPlus mock 全部触发点及上游失败不影响主流程
@@ -296,7 +298,7 @@ npm test
 3. AI 限流为单进程内存，重启清零，多实例不共享。
 4. 图片按文件签名校验类型和声明 MIME，不做完整图像重编码、尺寸解析或恶意内容扫描；不会执行 SVG/HTML，但仍建议只允许可信管理员上传。
 5. 上传文件清理是 best-effort：崩溃/磁盘异常可能残留孤立文件，但不会破坏菜单数据；孤立文件可后续单独清理。
-6. 旧数据迁移不迁移图片文件，迁移后旧菜品图片统一为 null；旧菜品的配料/热量/步骤若存在且合法则保留。
+6. 旧数据迁移不迁移图片文件，迁移后旧菜品图片统一为 null；旧菜品的配料/热量若存在且合法则保留，旧制作方法不再导入/展示。
 7. 迁移历史数据会全部导入；之后订单写入才按 400 条上限清理，切换前应确认旧历史规模。
 8. 仅实现了当前 schema 的幂等初始迁移，没有 down migration/复杂版本演进框架。
 9. 没有 CORS；若未来前端独立域名开发，应通过 Vite/Caddy 代理而不是放开 `*`。

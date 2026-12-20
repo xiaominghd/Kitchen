@@ -46,8 +46,6 @@ export interface Dish {
   ingredients: DishIngredient[];
   /** 每份大约多少千卡；未知为 null（不要显示成 0）。 */
   calories: number | null;
-  /** 有序制作步骤。 */
-  steps: string[];
 }
 
 export interface MenuSnapshot {
@@ -67,7 +65,6 @@ export interface DishFieldsInput {
   colors?: [string, string];
   ingredients?: DishIngredientInput[];
   calories?: number | null;
-  steps?: string[];
   /**
    * 上传/替换图片：data URL（image/jpeg、image/png、image/webp）。
    * 不要直接提交 image 字段，服务端只接受 imageData / removeImage。
@@ -178,9 +175,9 @@ export interface AiDishInput {
 }
 
 export interface AiDishDetails {
+  description: string;
   ingredients: DishIngredient[];
   calories: number;
-  steps: string[];
 }
 
 /* -------------------------------------------------------------------------- */

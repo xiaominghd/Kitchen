@@ -62,6 +62,7 @@ type AiMode =
   | 'timeout'
   | 'malformed'
   | 'bad_schema'
+  | 'missing_description'
   | 'empty_calories'
   | 'bad_unicode';
 
@@ -191,40 +192,46 @@ function mockAiUpstream(): Server {
       return;
     }
     if (aiMode === 'timeout') {
-      const timer = setTimeout(() => sendCompletion('{"ingredients":[],"calories":1,"steps":[]}'), 900);
+      const timer = setTimeout(() => sendCompletion('{"description":"测试简介","ingredients":[],"calories":1}'), 900);
       res.on('close', () => clearTimeout(timer));
       return;
     }
 
     let content = JSON.stringify({
+      description: '酸甜浓郁，牛腩软烂，很适合配米饭。',
       ingredients: [
         { name: '牛腩', amount: '300g' },
         { name: '番茄', amount: '2个' },
         { name: '盐', amount: '适量' }
       ],
-      calories: 520,
-      steps: ['牛腩焯水，番茄切块。', '小火炖煮 40 分钟。', '收汁后出锅。']
+      calories: 520
     });
     if (aiMode === 'malformed') content = '这不是 JSON';
     if (aiMode === 'bad_schema') {
       content = JSON.stringify({
+        description: '结构错误测试',
         ingredients: [{ name: '牛腩', amount: '300g' }],
-        calories: 99999,
-        steps: ['一步']
+        calories: 99999
+      });
+    }
+    if (aiMode === 'missing_description') {
+      content = JSON.stringify({
+        ingredients: [{ name: '盐', amount: '1克' }],
+        calories: 100
       });
     }
     if (aiMode === 'empty_calories') {
       content = JSON.stringify({
+        description: '空热量测试',
         ingredients: [{ name: '盐', amount: '1克' }],
-        calories: '   ',
-        steps: ['一步']
+        calories: '   '
       });
     }
     if (aiMode === 'bad_unicode') {
       content = JSON.stringify({
+        description: '非法字符测试',
         ingredients: [{ name: '盐\ud800', amount: '1克' }],
-        calories: 100,
-        steps: ['一步']
+        calories: 100
       });
     }
     sendCompletion(content);
@@ -738,7 +745,7 @@ test('旧数据迁移：字段保留、新字段默认值、跳过坏单、幂�
   assert.equal(beef.image, null);
   assert.deepEqual(beef.ingredients, []);
   assert.equal(beef.calories, null);
-  assert.deepEqual(beef.steps, []);
+  assert.equal('steps' in beef, false);
   const orphan = menuResponse.body.dishes.find((dish: any) => dish.id === 'legacy-orphan');
   assert.equal(orphan.category, 'legacy-rice');
 
@@ -804,7 +811,7 @@ test('旧数据迁移：字段保留、新字段默认值、跳过坏单、幂�
   assert.equal(afterSecondSequence.rows[0].is_called, false);
 });
 
-test('菜单/分类 CRUD、旧校验规则与配料热量步骤字段', { timeout: 20000 }, async () => {
+test('菜单/分类 CRUD、旧校验规则与配料热量简介字段', { timeout: 20000 }, async () => {
   const initial = await api('GET', '/api/menu');
   assert.equal(initial.status, 200);
   const initialCategoryCount = initial.body.categories.length;
@@ -876,8 +883,7 @@ test('菜单/分类 CRUD、旧校验规则与配料热量步骤字段', { timeou
       { name: '盐', amount: '适量' },
       { name: '葱' }
     ],
-    calories: 420,
-    steps: ['处理食材。', '下锅烹饪。', '装盘。']
+    calories: 420
   });
   assert.equal(response.status, 201, response.text);
   const fullDish = response.body.dishes.find((dish: any) => dish.name === '完整测试菜');
@@ -892,7 +898,7 @@ test('菜单/分类 CRUD、旧校验规则与配料热量步骤字段', { timeou
     { name: '葱', amount: '' }
   ]);
   assert.equal(fullDish.calories, 420);
-  assert.deepEqual(fullDish.steps, ['处理食材。', '下锅烹饪。', '装盘。']);
+  assert.equal('steps' in fullDish, false);
 
   response = await api('POST', '/api/menu/dishes', {
     name: '最小测试菜',
@@ -910,7 +916,7 @@ test('菜单/分类 CRUD、旧校验规则与配料热量步骤字段', { timeou
   assert.equal(minimalDish.image, null);
   assert.deepEqual(minimalDish.ingredients, []);
   assert.equal(minimalDish.calories, null);
-  assert.deepEqual(minimalDish.steps, []);
+  assert.equal('steps' in minimalDish, false);
   assert.equal(response.body.dishes.length, initialDishCount + 2);
 
   response = await api('PATCH', `/api/menu/dishes/${fullDish.id}`, { id: 'cannot-change' });
@@ -944,15 +950,11 @@ test('菜单/分类 CRUD、旧校验规则与配料热量步骤字段', { timeou
   });
   assertError(response, 400, 'BAD_INGREDIENTS');
 
-  response = await api('PATCH', `/api/menu/dishes/${fullDish.id}`, { steps: [''] });
-  assertError(response, 400, 'BAD_STEPS');
-
   response = await api('PATCH', `/api/menu/dishes/${fullDish.id}`, {
     description: '更新后的描述',
     tag: '',
     ingredients: [{ name: '牛肉', amount: '500g' }],
-    calories: null,
-    steps: ['重新开始。', '完成。']
+    calories: null
   });
   assert.equal(response.status, 200, response.text);
   const updatedDish = response.body.dishes.find((dish: any) => dish.id === fullDish.id);
@@ -960,7 +962,7 @@ test('菜单/分类 CRUD、旧校验规则与配料热量步骤字段', { timeou
   assert.equal(updatedDish.tag, '');
   assert.deepEqual(updatedDish.ingredients, [{ name: '牛肉', amount: '500g' }]);
   assert.equal(updatedDish.calories, null);
-  assert.deepEqual(updatedDish.steps, ['重新开始。', '完成。']);
+  assert.equal('steps' in updatedDish, false);
 
   response = await api('DELETE', `/api/menu/categories/${tempCategory.id}`);
   assertError(response, 409, 'CATEGORY_IN_USE');
@@ -1665,7 +1667,8 @@ test('AI：状态、DeepSeek mock 成功/失败/超时/结构错误、限流以�
     { name: '盐', amount: '适量' }
   ]);
   assert.equal(response.body.calories, 520);
-  assert.deepEqual(response.body.steps, ['牛腩焯水，番茄切块。', '小火炖煮 40 分钟。', '收汁后出锅。']);
+  assert.equal(response.body.description, '酸甜浓郁，牛腩软烂，很适合配米饭。');
+  assert.equal('steps' in response.body, false);
   assert.ok(!response.text.includes('test-ai-key-not-real'));
   assert.equal(aiRequests.length, 1);
   const upstreamRequest = aiRequests[0];
@@ -1710,10 +1713,14 @@ test('AI：状态、DeepSeek mock 成功/失败/超时/结构错误、限流以�
   response = await api('POST', '/api/ai/dish-details', { name: '结构失败测试菜' });
   assertError(response, 502, 'AI_BAD_RESPONSE');
 
+  aiMode = 'missing_description';
+  response = await api('POST', '/api/ai/dish-details', { name: '缺少简介测试菜' });
+  assertError(response, 502, 'AI_BAD_RESPONSE');
+
   response = await api('POST', '/api/ai/dish-details', { description: '没有菜名' });
   assertError(response, 400, 'BAD_AI_REQUEST');
 
-  // 前 5 次有效调用已消耗配额；每 10 分钟 20 次，继续调用直到 20 次后出现 429。
+  // 前 6 次有效调用已消耗配额；每 10 分钟 20 次，继续调用直到 20 次后出现 429。
   aiMode = 'success';
   let hitRateLimit = false;
   let rateLimitedResponse: ApiResponse | null = null;
