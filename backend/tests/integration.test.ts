@@ -63,6 +63,7 @@ type AiMode =
   | 'malformed'
   | 'bad_schema'
   | 'missing_description'
+  | 'missing_steps'
   | 'empty_calories'
   | 'bad_unicode';
 
@@ -231,18 +232,28 @@ function mockAiUpstream(): Server {
         { name: '番茄', amount: '2个' },
         { name: '盐', amount: '适量' }
       ],
-      calories: 520
+      calories: 520,
+      steps: ['牛腩切块焯水', '番茄炒出汁后加水炖煮', '调味收汁']
     });
     if (aiMode === 'malformed') content = '这不是 JSON';
     if (aiMode === 'bad_schema') {
       content = JSON.stringify({
         description: '结构错误测试',
         ingredients: [{ name: '牛腩', amount: '300g' }],
-        calories: 99999
+        calories: 99999,
+        steps: ['步骤一']
       });
     }
     if (aiMode === 'missing_description') {
       content = JSON.stringify({
+        ingredients: [{ name: '盐', amount: '1克' }],
+        calories: 100,
+        steps: ['步骤一']
+      });
+    }
+    if (aiMode === 'missing_steps') {
+      content = JSON.stringify({
+        description: '没有做法测试',
         ingredients: [{ name: '盐', amount: '1克' }],
         calories: 100
       });
@@ -251,14 +262,16 @@ function mockAiUpstream(): Server {
       content = JSON.stringify({
         description: '空热量测试',
         ingredients: [{ name: '盐', amount: '1克' }],
-        calories: '   '
+        calories: '   ',
+        steps: ['步骤一']
       });
     }
     if (aiMode === 'bad_unicode') {
       content = JSON.stringify({
         description: '非法字符测试',
         ingredients: [{ name: '盐\ud800', amount: '1克' }],
-        calories: 100
+        calories: 100,
+        steps: ['步骤一']
       });
     }
     sendCompletion(content);
@@ -910,7 +923,8 @@ test('菜单/分类 CRUD、旧校验规则与配料热量简介字段', { timeou
       { name: '盐', amount: '适量' },
       { name: '葱' }
     ],
-    calories: 420
+    calories: 420,
+    steps: ['牛肉切块清洗', '小火炖煮']
   });
   assert.equal(response.status, 201, response.text);
   const fullDish = response.body.dishes.find((dish: any) => dish.name === '完整测试菜');
@@ -926,6 +940,9 @@ test('菜单/分类 CRUD、旧校验规则与配料热量简介字段', { timeou
   ]);
   assert.equal(fullDish.calories, 420);
   assert.equal('steps' in fullDish, false);
+  const fullDetail = await api('GET', `/api/menu/dishes/${fullDish.id}`);
+  assert.equal(fullDetail.status, 200, fullDetail.text);
+  assert.deepEqual(fullDetail.body.dish.steps, ['牛肉切块清洗', '小火炖煮']);
 
   response = await api('POST', '/api/menu/dishes', {
     name: '最小测试菜',
@@ -945,6 +962,9 @@ test('菜单/分类 CRUD、旧校验规则与配料热量简介字段', { timeou
   assert.equal(minimalDish.calories, null);
   assert.equal('steps' in minimalDish, false);
   assert.equal(response.body.dishes.length, initialDishCount + 2);
+  const minimalDetail = await api('GET', `/api/menu/dishes/${minimalDish.id}`);
+  assert.equal(minimalDetail.status, 200, minimalDetail.text);
+  assert.deepEqual(minimalDetail.body.dish.steps, []);
 
   response = await api('PATCH', `/api/menu/dishes/${fullDish.id}`, { id: 'cannot-change' });
   assertError(response, 400, 'DISH_ID_IMMUTABLE');
@@ -973,6 +993,16 @@ test('菜单/分类 CRUD、旧校验规则与配料热量简介字段', { timeou
   assertError(response, 400, 'BAD_INGREDIENTS');
 
   response = await api('PATCH', `/api/menu/dishes/${fullDish.id}`, {
+    steps: '不是数组'
+  });
+  assertError(response, 400, 'BAD_STEPS');
+
+  response = await api('PATCH', `/api/menu/dishes/${fullDish.id}`, {
+    steps: ['   ']
+  });
+  assertError(response, 400, 'BAD_STEPS');
+
+  response = await api('PATCH', `/api/menu/dishes/${fullDish.id}`, {
     ingredients: [{ name: '', amount: '1' }]
   });
   assertError(response, 400, 'BAD_INGREDIENTS');
@@ -981,7 +1011,8 @@ test('菜单/分类 CRUD、旧校验规则与配料热量简介字段', { timeou
     description: '更新后的描述',
     tag: '',
     ingredients: [{ name: '牛肉', amount: '500g' }],
-    calories: null
+    calories: null,
+    steps: ['牛肉切块', '焯水', '炖煮收汁']
   });
   assert.equal(response.status, 200, response.text);
   const updatedDish = response.body.dishes.find((dish: any) => dish.id === fullDish.id);
@@ -990,6 +1021,9 @@ test('菜单/分类 CRUD、旧校验规则与配料热量简介字段', { timeou
   assert.deepEqual(updatedDish.ingredients, [{ name: '牛肉', amount: '500g' }]);
   assert.equal(updatedDish.calories, null);
   assert.equal('steps' in updatedDish, false);
+  const updatedDetail = await api('GET', `/api/menu/dishes/${fullDish.id}`);
+  assert.equal(updatedDetail.status, 200, updatedDetail.text);
+  assert.deepEqual(updatedDetail.body.dish.steps, ['牛肉切块', '焯水', '炖煮收汁']);
 
   response = await api('DELETE', `/api/menu/categories/${tempCategory.id}`);
   assertError(response, 409, 'CATEGORY_IN_USE');
@@ -1696,7 +1730,11 @@ test('AI：状态、DeepSeek mock 成功/失败/超时/结构错误、限流以�
   ]);
   assert.equal(response.body.calories, 520);
   assert.equal(response.body.description, '酸甜浓郁，牛腩软烂，很适合配米饭。');
-  assert.equal('steps' in response.body, false);
+  assert.deepEqual(response.body.steps, [
+    '牛腩切块焯水',
+    '番茄炒出汁后加水炖煮',
+    '调味收汁'
+  ]);
   assert.ok(!response.text.includes('test-ai-key-not-real'));
   assert.equal(aiRequests.length, 1);
   const upstreamRequest = aiRequests[0];
@@ -1745,10 +1783,14 @@ test('AI：状态、DeepSeek mock 成功/失败/超时/结构错误、限流以�
   response = await api('POST', '/api/ai/dish-details', { name: '缺少简介测试菜' });
   assertError(response, 502, 'AI_BAD_RESPONSE');
 
+  aiMode = 'missing_steps';
+  response = await api('POST', '/api/ai/dish-details', { name: '缺少做法测试菜' });
+  assertError(response, 502, 'AI_BAD_RESPONSE');
+
   response = await api('POST', '/api/ai/dish-details', { description: '没有菜名' });
   assertError(response, 400, 'BAD_AI_REQUEST');
 
-  // 前 6 次有效调用已消耗配额；每 10 分钟 20 次，继续调用直到 20 次后出现 429。
+  // 前面的调用已经消耗配额；每 10 分钟 20 次，继续调用直到出现 429。
   aiMode = 'success';
   let hitRateLimit = false;
   let rateLimitedResponse: ApiResponse | null = null;
@@ -2127,6 +2169,13 @@ test('访问码权限：长期码/临时码、默认时长、按餐桌隔离与�
   assert.equal(session.status, 200, session.text);
   assert.equal(session.body.order.tableId, tableId);
   assert.equal(session.body.order.role, 'member');
+
+  // 菜品做法只给后厨：点餐会话不能读取后厨菜品详情。
+  assertError(
+    await api('GET', `/api/menu/dishes/${dishId}`, undefined, { cookie: memberCookie }),
+    401,
+    'ADMIN_AUTH_REQUIRED'
+  );
 
   // AI 帮我选：点餐会话可以调用，只返回当前菜单里的菜。
   aiRecommendMode = 'success';

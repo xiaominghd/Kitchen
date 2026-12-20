@@ -102,7 +102,7 @@ API Key 只从服务器配置文件读取，不返回浏览器、不写入日志
 - 访问控制表：`dining_tables`（点餐的地方）、`access_codes`（长期码/临时码）、`order_sessions`（点餐会话）、`admin_sessions`（后厨会话）；默认创建一个 `home` / “小两口食堂”
 - 分类名 1–16 字；菜名 1–30 字；旧描述/标签/难度/分钟/颜色校验保留
 - 菜品新字段：`image`（null 或 `/uploads/dishes/...`）、`ingredients` jsonb、`calories` 整数 0–5000 或 null
-- `dishes.steps` 旧列保留在数据库里用于回滚，但菜单 API 不再返回、编辑接口不再读写，AI 也不再生成制作方法
+- `dishes.steps` 是后厨做法步骤（jsonb 字符串数组）：点餐端菜单接口 `/api/menu` 和 SSE 仍不返回它；后厨编辑接口、AI 菜品资料生成和后厨单个菜品详情接口会读写/返回它
 - `orders` 新增 `table_id`（迁移时旧订单全部归入 `home`）；`active_slot` 生成列 + 唯一索引 `orders_one_active_table_unique`，**每个地方**同一时刻允许一个 `pending/accepted/cooking` 订单
 - 升级时会删除旧约束 `orders_one_active_unique` 并创建按 `table_id` 的新唯一索引；迁移可重复执行
 - 订单号来自 PostgreSQL 序列 `order_number_seq`；全新数据库从 1001 开始
@@ -152,12 +152,13 @@ npm run migrate:legacy
 | GET/POST/DELETE | `/api/my/codes[/:id]` | 长期码持有人。查看/派出/撤销本桌临时码；临时码持有人 403 |
 | GET | `/api/state` | 点餐会话按自己的地方过滤，管理端看到全部；响应带桌面 `tableId` |
 | GET | `/api/admin/state` | 后厨。全部订单 |
-| GET | `/api/menu` | 已登录的点餐会话或后厨会话；`{ok, categories, dishes, serverTime}` |
+| GET | `/api/menu` | 已登录的点餐会话或后厨会话；`{ok, categories, dishes, serverTime}`；点餐端菜单不返回 `steps` |
+| GET | `/api/menu/dishes/:id` | 后厨。单个菜品详情 `{ok, dish}`，包含 `steps` 做法步骤 |
 | POST | `/api/menu/categories` | 新建分类，返回 201 + 完整菜单（含 `serverTime`） |
 | PATCH | `/api/menu/categories/:id` | 修改分类，返回完整菜单（含 `serverTime`） |
 | DELETE | `/api/menu/categories/:id` | 删除空分类；使用中/最后一个分类返回 409 |
-| POST | `/api/menu/dishes` | 新建菜品，返回 201 + 完整菜单；支持 `imageData` |
-| PATCH | `/api/menu/dishes/:id` | 修改菜品；支持 `imageData` / `removeImage` |
+| POST | `/api/menu/dishes` | 新建菜品，返回 201 + 完整菜单；支持 `imageData` 和 `steps` |
+| PATCH | `/api/menu/dishes/:id` | 修改菜品；支持 `imageData` / `removeImage` / `steps` |
 | DELETE | `/api/menu/dishes/:id` | 删除菜品并清理图片 |
 | POST | `/api/orders` | 创建订单；返回 201 + `{order, orders, serverTime}` |
 | POST | `/api/orders/:id/items` | 加菜、合并同菜数量 |
@@ -173,7 +174,7 @@ npm run migrate:legacy
 | GET | `/uploads/dishes/:filename` | 公开只读图片，禁止目录列举和路径穿越 |
 
 除表里标注“公开”的接口外，`/api/*` 都要带有效的点餐会话或后厨会话 Cookie：
-- 菜单写接口、访问码管理、菜品 AI 生成（`/api/ai/dish-details`）、通知状态、清空历史和 `/api/admin/*` 只允许后厨管理端；点餐端 AI 推荐（`/api/ai/recommend`）允许点餐会话或后厨会话。
+- 菜单写接口、访问码管理、后厨菜品详情（`GET /api/menu/dishes/:id`）、菜品 AI 生成（`/api/ai/dish-details`）、通知状态、清空历史和 `/api/admin/*` 只允许后厨管理端；点餐端 AI 推荐（`/api/ai/recommend`）允许点餐会话或后厨会话。
 - 点餐会话只能看/操作自己地方的订单和菜单；临时码会话不能派发临时码，也不能推进订单进度。
 - 后厨管理端和点餐会话各用一个 HttpOnly、SameSite=Lax Cookie；HTTPS 部署时自动加 Secure。
 
@@ -194,11 +195,12 @@ npm run migrate:legacy
 
 - 旧字段全部保留；新字段返回并支持保存：`image`、`ingredients`、`calories`；`description` 作为菜品简介展示
 - 配料最多 20 项，配料名称必填、名称/用量各最多 30 字；热量为 0–5000 的整数，空值表示未知；简介最多 200 字
+- `steps` 只用于后厨：最多 20 步，每步不超过 500 字；空步骤会被跳过；`/api/menu` 不返回，`GET /api/menu/dishes/:id` 返回
 - 分类名称最多 16 字；菜名最多 30 字；做菜时间 1–240；配色必须是两个十六进制颜色
 - 名称/简介/标签等文本拒绝 NUL 和未配对 UTF-16 代理项；数据库不接受 NUL，API 不再返回 500
-- AI 返回空白热量字符串或缺少简介时按 `AI_BAD_RESPONSE`（502）处理，不会落成 0
+- AI 返回空白热量字符串、缺少简介或缺少做法步骤时按 `AI_BAD_RESPONSE`（502）处理，不会落成 0
 - 客户端不能直接提交 `image` 字段；只接受 `imageData` 或 `removeImage: true`
-- 新建菜品未传新字段时使用默认值：`image=null`、`ingredients=[]`、`calories=null`、`description=''`
+- 新建菜品未传新字段时使用默认值：`image=null`、`ingredients=[]`、`calories=null`、`steps=[]`、`description=''`
 - 新建菜品未传 `minutes` 时沿用旧 API 规则为 10 分钟；数据库列默认值仍为架构文档规定的 30，迁移脚本对旧缺失/非法值回退为 10
 - 分类至少保留一个；有菜品的分类不可删除（已用事务锁保证并发删除最后一个分类时只有一次成功）
 
@@ -248,8 +250,9 @@ npm run migrate:legacy
 - `name` 必填；仅发送上述菜品文本资料，不发送用户/订单数据或图片
 - 官方请求地址为 `${baseUrl}/chat/completions`，默认 `baseUrl=https://api.deepseek.com`
 - 默认 `model=deepseek-flash`，`thinking.type=disabled`，`response_format.type=json_object`，`max_tokens=2048`，`stream=false`
-- 成功：`{ok:true, description, ingredients:[{name,amount}], calories}`
-- `description` 为简介（1–2 句、不超过 80 字，服务端上限 200 字）；不生成制作方法；`AI_BAD_RESPONSE` 也覆盖缺少简介的情况
+- 成功：`{ok:true, description, ingredients:[{name,amount}], calories, steps}`
+- `description` 为简介（1–2 句、不超过 80 字，服务端上限 200 字）；`steps` 为 3–12 步做法（服务端上限 20 步、每步 500 字）；`AI_BAD_RESPONSE` 也覆盖缺少简介或缺少做法的情况
+- 后厨 AI 生成的结果只回填表单；点餐端详情不展示做法
 - 错误码稳定：`AI_NOT_CONFIGURED`、`AI_DISABLED`（503）、`AI_TIMEOUT`（504）、`AI_UPSTREAM_ERROR`、`AI_BAD_RESPONSE`（502）、`AI_RATE_LIMITED`（429，带 `Retry-After`）、`BAD_AI_REQUEST`（400）
 - 不返回上游响应体、请求头、API Key；服务端日志也只记录状态/错误类型
 - 默认每个 IP 每 10 分钟 20 次，进程内存固定窗口；多实例部署时需要改成共享限流（当前单实例 Compose 适用）
@@ -294,12 +297,12 @@ npm test
 
 - 健康检查、通知/AI 状态、安全头、JSON 限额、错误码
 - 旧数据迁移、字段保留、坏数据跳过、重复执行、序列推进
-- 菜单/分类 CRUD、旧校验、配料/热量/简介
+- 菜单/分类 CRUD、旧校验、配料/热量/简介/做法、后厨单菜详情权限
 - 订单创建/加菜合并/状态机/并发唯一活动单/订单号/历史 400 条/清空历史
 - SSE 初始推送与多客户端广播
 - PushPlus mock 全部触发点及上游失败不影响主流程
 - 图片上传/读取/替换/移除/删除清理、真实格式校验、2.5 MB / 100 KB / 8 MB 限额、路径穿越、目录列举
-- AI mock 成功、上游失败、超时、响应解析/结构错误、限流、未配置、未启用
+- AI mock 成功、上游失败、超时、响应解析/结构错误、缺少简介/做法、限流、未配置、未启用
 - AI 帮我选：点餐会话权限、成功推荐、空要求校验、非法菜品 id 过滤后的失败响应
 - 最后一个分类不可删（含并发）与历史订单快照
 - 访问码权限：长期码/临时码、码与桌匹配、默认时长与上下限、按桌隔离订单和 SSE、临时码不能管理订单、撤销码立即失效、后厨登录/退出

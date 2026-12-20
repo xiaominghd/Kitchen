@@ -449,6 +449,15 @@ export function createApp(dependencies: AppDependencies): CreatedApp {
     res.json({ ok: true, categories: snapshot.categories, dishes: snapshot.dishes, serverTime: nowIso() });
   });
 
+  // 后厨专用：单个菜品包含做法步骤；点餐端菜单接口仍不返回 steps。
+  app.get('/api/menu/dishes/:id', requireAdmin, async (req, res) => {
+    const dish = await menuService.getKitchenDish(routeParam(req.params.id));
+    if (!dish) {
+      throw httpError(404, '没有找到这道菜。', 'DISH_NOT_FOUND');
+    }
+    res.json({ ok: true, dish });
+  });
+
   app.get('/api/state', requireAnySession, async (_req, res) => {
     const scope = orderScope(res);
     const orders = await orderService.listOrders(scope);

@@ -63,6 +63,8 @@ export const MAX_MINUTES = 240;
 export const MAX_INGREDIENTS = 20;
 export const MAX_INGREDIENT_NAME = 30;
 export const MAX_INGREDIENT_AMOUNT = 30;
+export const MAX_STEPS = 20;
+export const MAX_STEP_LENGTH = 500;
 export const MAX_CALORIES = 5000;
 export const MAX_CATEGORY_NAME = 16;
 

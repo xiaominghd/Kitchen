@@ -24,6 +24,11 @@ export interface Dish {
   calories: number | null;
 }
 
+/** 后厨编辑/详情使用的菜品，包含做法步骤；点餐端菜单接口不返回 steps。 */
+export interface KitchenDish extends Dish {
+  steps: string[];
+}
+
 export interface MenuSnapshot {
   categories: MenuCategory[];
   dishes: Dish[];
@@ -73,6 +78,7 @@ export interface AiDishDetails {
   description: string;
   ingredients: DishIngredient[];
   calories: number;
+  steps: string[];
 }
 
 export interface AiRecommendation {

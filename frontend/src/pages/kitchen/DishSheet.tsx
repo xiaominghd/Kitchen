@@ -5,9 +5,9 @@ import type {
   AiDishInput,
   Category,
   CreateDishInput,
-  Dish,
   DishFieldsInput,
   DishIngredientInput,
+  KitchenDish,
   MenuSnapshot
 } from '../../types';
 import {
@@ -21,6 +21,8 @@ import {
   MAX_INGREDIENT_NAME,
   MAX_INGREDIENTS,
   MAX_MINUTES,
+  MAX_STEPS,
+  MAX_STEP_LENGTH,
   MAX_TAG,
   QUICK_EMOJI
 } from './constants';
@@ -48,7 +50,7 @@ interface AiFeedback {
 }
 
 export interface DishSheetProps {
-  dish: Dish | null;
+  dish: KitchenDish | null;
   categories: Category[];
   aiStatus: AiStatusState;
   onRefreshAiStatus: () => void;
@@ -67,12 +69,17 @@ export interface DishSheetProps {
 
 const AI_TIMEOUT_MS = 25000;
 
-function initialIngredients(dish: Dish | null): IngredientDraft[] {
+function initialIngredients(dish: KitchenDish | null): IngredientDraft[] {
   if (!dish || !Array.isArray(dish.ingredients)) return [];
   return dish.ingredients.map((item) => ({
     name: typeof item?.name === 'string' ? item.name : '',
     amount: typeof item?.amount === 'string' ? item.amount : ''
   }));
+}
+
+function initialSteps(dish: KitchenDish | null): string[] {
+  if (!dish || !Array.isArray(dish.steps)) return [];
+  return dish.steps.filter((step): step is string => typeof step === 'string');
 }
 
 function errorFieldId(element: HTMLElement | null): void {
@@ -116,6 +123,7 @@ export function DishSheet({
   const [ingredients, setIngredients] = useState<IngredientDraft[]>(() =>
     initialIngredients(dish)
   );
+  const [steps, setSteps] = useState<string[]>(() => initialSteps(dish));
   const [calories, setCalories] = useState(
     dish?.calories === null || dish?.calories === undefined ? '' : String(dish.calories)
   );
@@ -146,7 +154,8 @@ export function DishSheet({
   const hasDetails =
     description.trim() !== '' ||
     ingredients.some((item) => item.name.trim() !== '' || item.amount.trim() !== '') ||
-    calories.trim() !== '';
+    calories.trim() !== '' ||
+    steps.some((step) => step.trim() !== '');
   const aiData = aiStatus.data;
   const aiReady =
     !aiStatus.loading &&
@@ -242,6 +251,33 @@ export function DishSheet({
     setIngredients((current) => current.filter((_, itemIndex) => itemIndex !== index));
   };
 
+  const updateStep = (index: number, value: string) => {
+    setSteps((current) =>
+      current.map((step, stepIndex) => (stepIndex === index ? value : step))
+    );
+  };
+
+  const addStep = () => {
+    if (submitting || steps.length >= MAX_STEPS) return;
+    setSteps((current) => [...current, '']);
+  };
+
+  const removeStep = (index: number) => {
+    if (submitting) return;
+    setSteps((current) => current.filter((_, stepIndex) => stepIndex !== index));
+  };
+
+  const moveStep = (index: number, delta: number) => {
+    if (submitting) return;
+    setSteps((current) => {
+      const target = index + delta;
+      if (target < 0 || target >= current.length) return current;
+      const next = [...current];
+      [next[index], next[target]] = [next[target], next[index]];
+      return next;
+    });
+  };
+
   const handleRemoveImage = () => {
     if (submittingRef.current || imageBusyRef.current) return;
     setPendingImage(null);
@@ -297,7 +333,7 @@ export function DishSheet({
     if (hasDetails) {
       const confirmed = await askConfirm({
         title: '覆盖现有菜品资料？',
-        text: 'AI 会重新生成简介、配料和热量，并覆盖当前表单里的这三项内容。不会自动保存，你仍可以检查后再保存。',
+        text: 'AI 会重新生成简介、配料、热量和做法，并覆盖当前内容。不会自动保存。',
         okText: '继续生成',
         cancelText: '保留现有',
         danger: false
@@ -341,7 +377,8 @@ export function DishSheet({
       if (
         typeof result.description !== 'string' ||
         !Array.isArray(result.ingredients) ||
-        typeof result.calories !== 'number'
+        typeof result.calories !== 'number' ||
+        !Array.isArray(result.steps)
       ) {
         throw new Error('AI 返回内容格式不正确，当前表单内容已保留。');
       }
@@ -353,11 +390,12 @@ export function DishSheet({
           amount: typeof item.amount === 'string' ? item.amount : ''
         }))
       );
+      setSteps(result.steps.map((step) => String(step)));
       setCalories(String(result.calories));
       setError('');
       setAiFeedback({
         type: 'success',
-        message: 'AI 已生成简介、配料和热量，请检查后保存。'
+        message: 'AI 已生成简介、配料、热量和做法。'
       });
     } catch (generateError) {
       if (!aliveRef.current) return;
@@ -483,6 +521,22 @@ export function DishSheet({
       caloriesValue = numericCalories;
     }
 
+    const cleanedSteps: string[] = [];
+    for (let index = 0; index < steps.length; index += 1) {
+      const stepText = steps[index].trim();
+      if (!stepText) continue;
+      if (stepText.length > MAX_STEP_LENGTH) {
+        return fail(
+          `第 ${index + 1} 步做法最多 ${MAX_STEP_LENGTH} 个字。`,
+          `dish-step-${index}`
+        );
+      }
+      cleanedSteps.push(stepText);
+    }
+    if (cleanedSteps.length > MAX_STEPS) {
+      return fail(`做法最多 ${MAX_STEPS} 步。`, 'dishStepsLabel');
+    }
+
     const fields: DishFieldsInput = {
       name: trimmedName,
       emoji: trimmedEmoji,
@@ -493,7 +547,8 @@ export function DishSheet({
       difficulty: trimmedDifficulty || '简单',
       colors,
       ingredients: cleanedIngredients,
-      calories: caloriesValue
+      calories: caloriesValue,
+      steps: cleanedSteps
     };
     if (pendingImage) {
       fields.imageData = pendingImage;
@@ -900,7 +955,7 @@ export function DishSheet({
               <div className="k-form-section-head">
                 <div>
                   <span className="k-form-section-title" id="dishDetailsTitle">
-                    简介、配料与热量
+                    简介、配料、热量与做法
                   </span>
                 </div>
                 <div className="k-ai-panel">
@@ -1072,6 +1127,85 @@ export function DishSheet({
                   />
                   <span>千卡/份</span>
                 </div>
+              </div>
+
+              <div className="k-field">
+                <span className="k-label" id="dishStepsLabel">
+                  做法
+                </span>
+                <div
+                  className="k-step-rows"
+                  role="group"
+                  aria-labelledby="dishStepsLabel"
+                >
+                  {steps.length === 0
+                    ? null
+                    : steps.map((step, index) => (
+                        <div className="k-step-row" key={index}>
+                          <span className="k-step-index" aria-hidden="true">
+                            {index + 1}
+                          </span>
+                          <div className="k-step-main">
+                            <textarea
+                              className="k-textarea k-step-input"
+                              id={`dish-step-${index}`}
+                              rows={2}
+                              maxLength={MAX_STEP_LENGTH}
+                              placeholder={`第 ${index + 1} 步怎么做？`}
+                              aria-label={`第 ${index + 1} 步做法`}
+                              value={step}
+                              onChange={(event) => updateStep(index, event.target.value)}
+                              disabled={submitting}
+                              data-testid={`dish-step-input-${index}`}
+                            />
+                            <div className="k-step-actions">
+                              <button
+                                className="k-icon-btn"
+                                type="button"
+                                onClick={() => moveStep(index, -1)}
+                                disabled={submitting || index === 0}
+                                aria-label={`上移第 ${index + 1} 步`}
+                                title="上移"
+                                data-testid={`dish-step-up-${index}`}
+                              >
+                                <Icon name="up" />
+                              </button>
+                              <button
+                                className="k-icon-btn"
+                                type="button"
+                                onClick={() => moveStep(index, 1)}
+                                disabled={submitting || index === steps.length - 1}
+                                aria-label={`下移第 ${index + 1} 步`}
+                                title="下移"
+                                data-testid={`dish-step-down-${index}`}
+                              >
+                                <Icon name="down" />
+                              </button>
+                              <button
+                                className="k-icon-btn k-icon-btn-danger"
+                                type="button"
+                                onClick={() => removeStep(index)}
+                                disabled={submitting}
+                                aria-label={`删除第 ${index + 1} 步做法`}
+                                title="删除步骤"
+                                data-testid={`dish-step-remove-${index}`}
+                              >
+                                <Icon name="trash" />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                </div>
+                <button
+                  className="k-btn k-btn-ghost k-btn-sm k-inline-add"
+                  type="button"
+                  onClick={addStep}
+                  disabled={submitting || steps.length >= MAX_STEPS}
+                  data-testid="dish-add-step"
+                >
+                  <Icon name="plus" /> 添加步骤
+                </button>
               </div>
 
             </div>

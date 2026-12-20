@@ -2478,3 +2478,212 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* 订单小票上的菜名可点击查看详情 */
+.k-ticket-name-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.k-ticket-name-btn:hover:not(:disabled) {
+  color: var(--k-orange-deep);
+}
+
+.k-ticket-name-btn:disabled {
+  cursor: default;
+}
+
+.k-ticket-name-btn .k-icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  opacity: 0.55;
+}
+
+/* 后厨菜品详情（只读，含做法） */
+.k-dish-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.k-dish-detail-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.k-dish-detail-emoji {
+  flex: none;
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--k-line);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 30px;
+  line-height: 1;
+}
+
+.k-dish-detail-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.k-dish-detail-meta span {
+  padding: 3px 8px;
+  border: 1px solid var(--k-line);
+  border-radius: 999px;
+  color: var(--k-text-soft);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.k-dish-detail-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.k-dish-detail-section h3 {
+  margin: 0;
+  color: var(--k-orange-bright);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.k-dish-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--k-text);
+  font-size: 14px;
+  line-height: 1.8;
+}
+
+.k-dish-steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.k-dish-step-index {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  margin-top: 1px;
+  border-radius: 50%;
+  background: var(--k-orange-glow);
+  color: var(--k-orange-bright);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1;
+}
+
+.k-dish-ingredient-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 6px 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.k-dish-ingredient-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border: 1px solid var(--k-line);
+  border-radius: 8px;
+  color: var(--k-text);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.k-dish-ingredient-list em {
+  color: var(--k-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-style: normal;
+  white-space: nowrap;
+}
+
+.k-dish-detail-desc {
+  margin: 0;
+  color: var(--k-text-soft);
+  font-size: 13px;
+  line-height: 1.8;
+  white-space: pre-wrap;
+}
+
+.k-dish-detail-calories {
+  margin: 0;
+  color: var(--k-text-soft);
+  font-size: 13px;
+}
+
+.k-dish-detail-empty {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px dashed var(--k-line-strong);
+  border-radius: 8px;
+  color: var(--k-muted);
+  font-size: 13px;
+}
+
+.k-dish-detail-loading {
+  margin: 0;
+  padding: 28px 0;
+  color: var(--k-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.k-dish-detail-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 28px 0;
+  color: var(--k-text-soft);
+  text-align: center;
+}
+
+.k-dish-detail-error p {
+  margin: 0;
+}
+
+@media (max-width: 560px) {
+  .k-dish-detail-top {
+    gap: 10px;
+  }
+
+  .k-dish-detail-emoji {
+    width: 44px;
+    height: 44px;
+    font-size: 26px;
+  }
+
+  .k-dish-detail-meta span {
+    font-size: 10.5px;
+  }
+}

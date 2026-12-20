@@ -3,7 +3,7 @@ import { Pool, PoolClient } from 'pg';
 import { httpError } from '../errors';
 import { assertWellFormedText, isWellFormedIdentifier } from '../validation';
 import type { Logger } from '../logger';
-import type { Dish, DishIngredient, MenuCategory, MenuSnapshot } from '../types';
+import type { Dish, DishIngredient, KitchenDish, MenuCategory, MenuSnapshot } from '../types';
 import { withTransaction } from '../db/transaction';
 import {
   cleanupUnreferencedImage,
@@ -31,6 +31,8 @@ const MAX_DIFFICULTY = 12;
 const MAX_INGREDIENTS = 20;
 const MAX_INGREDIENT_NAME = 30;
 const MAX_INGREDIENT_AMOUNT = 30;
+const MAX_STEPS = 20;
+const MAX_STEP_LENGTH = 500;
 const MAX_CALORIES = 5000;
 
 const COLOR_PATTERN = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
@@ -41,7 +43,7 @@ type ImageInstruction =
   | { kind: 'set'; image: ParsedImage };
 
 interface BuildDishResult {
-  dish: Dish;
+  dish: KitchenDish;
   image: ImageInstruction;
 }
 
@@ -64,6 +66,7 @@ interface DishRow {
   image: string | null;
   ingredients: unknown;
   calories: number | null;
+  steps: unknown;
   position: number;
 }
 
@@ -179,6 +182,29 @@ function readCalories(value: unknown): number | null {
   return numeric;
 }
 
+function readSteps(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    throw httpError(400, '做法格式不正确。', 'BAD_STEPS');
+  }
+  if (value.length > MAX_STEPS) {
+    throw httpError(400, `做法最多 ${MAX_STEPS} 步。`, 'BAD_STEPS');
+  }
+  return value.map((step) => {
+    if (typeof step !== 'string') {
+      throw httpError(400, '做法格式不正确。', 'BAD_STEPS');
+    }
+    const text = step.trim();
+    assertWellFormedText(text, '做法', 'BAD_STEPS');
+    if (!text) {
+      throw httpError(400, '每一步做法不能为空。', 'BAD_STEPS');
+    }
+    if (text.length > MAX_STEP_LENGTH) {
+      throw httpError(400, `每一步做法最多 ${MAX_STEP_LENGTH} 个字。`, 'BAD_STEPS');
+    }
+    return text;
+  });
+}
+
 function readImageInstruction(input: Record<string, unknown>): ImageInstruction {
   if (hasOwn(input, 'image')) {
     throw httpError(400, '图片只能通过 imageData 上传或 removeImage 移除，不能直接设置 image。', 'IMAGE_FIELD_FORBIDDEN');
@@ -205,17 +231,18 @@ function readImageInstruction(input: Record<string, unknown>): ImageInstruction 
 function buildDish(
   categories: Set<string>,
   input: unknown,
-  existing: Dish | null
+  existing: KitchenDish | null
 ): BuildDishResult {
   if (!isPlainObject(input)) {
     throw httpError(400, '菜品信息格式不正确。', 'BAD_DISH');
   }
 
-  const dish: Dish = existing
+  const dish: KitchenDish = existing
     ? {
         ...existing,
         colors: [...existing.colors],
-        ingredients: existing.ingredients.map((item) => ({ ...item }))
+        ingredients: existing.ingredients.map((item) => ({ ...item })),
+        steps: [...existing.steps]
       }
     : {
         id: `dish_${crypto.randomUUID()}`,
@@ -229,7 +256,8 @@ function buildDish(
         colors: [...DEFAULT_COLORS],
         image: null,
         ingredients: [],
-        calories: null
+        calories: null,
+        steps: []
       };
 
   if (hasOwn(input, 'id') && input.id !== undefined && input.id !== null) {
@@ -307,6 +335,9 @@ function buildDish(
   if (hasOwn(input, 'calories')) {
     dish.calories = readCalories(input.calories);
   }
+  if (hasOwn(input, 'steps')) {
+    dish.steps = readSteps(input.steps);
+  }
 
   const imageInstruction = readImageInstruction(input);
   if (imageInstruction.kind === 'remove') {
@@ -381,6 +412,11 @@ function asIngredients(value: unknown): DishIngredient[] {
     }));
 }
 
+function asSteps(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is string => typeof item === 'string');
+}
+
 function mapDishRow(row: DishRow): Dish {
   return {
     id: row.id,
@@ -398,9 +434,21 @@ function mapDishRow(row: DishRow): Dish {
   };
 }
 
+function mapKitchenDishRow(row: DishRow): KitchenDish {
+  return {
+    ...mapDishRow(row),
+    steps: asSteps(row.steps)
+  };
+}
+
 const DISH_COLUMNS = `
   id, name, emoji, category_id AS category, description, tag, minutes, difficulty,
   colors, image, ingredients, calories, position
+`;
+
+const KITCHEN_DISH_COLUMNS = `
+  id, name, emoji, category_id AS category, description, tag, minutes, difficulty,
+  colors, image, ingredients, calories, steps, position
 `;
 
 async function readMenu(client: PoolClient): Promise<MenuSnapshot> {
@@ -426,13 +474,13 @@ async function loadCategoryIds(client: PoolClient, forShare = false): Promise<Se
   return new Set(result.rows.map((row) => row.id));
 }
 
-async function loadDishForUpdate(client: PoolClient, id: string): Promise<Dish | null> {
+async function loadDishForUpdate(client: PoolClient, id: string): Promise<KitchenDish | null> {
   const result = await client.query<DishRow>(
-    `SELECT ${DISH_COLUMNS} FROM dishes WHERE id = $1 FOR UPDATE`,
+    `SELECT ${KITCHEN_DISH_COLUMNS} FROM dishes WHERE id = $1 FOR UPDATE`,
     [id]
   );
   if (!result.rows[0]) return null;
-  return mapDishRow(result.rows[0]);
+  return mapKitchenDishRow(result.rows[0]);
 }
 
 export class MenuService {
@@ -448,6 +496,19 @@ export class MenuService {
 
   async getMenu(): Promise<MenuSnapshot> {
     return withTransaction(this.pool, (client) => readMenu(client));
+  }
+
+  /** 后厨菜品详情：包含做法步骤；只通过后厨会话接口返回。 */
+  async getKitchenDish(id: string): Promise<KitchenDish | null> {
+    if (!isWellFormedIdentifier(id)) return null;
+    return withTransaction(this.pool, async (client) => {
+      const result = await client.query<DishRow>(
+        `SELECT ${KITCHEN_DISH_COLUMNS} FROM dishes WHERE id = $1`,
+        [id]
+      );
+      if (!result.rows[0]) return null;
+      return mapKitchenDishRow(result.rows[0]);
+    });
   }
 
   async createCategory(input: unknown): Promise<MenuSnapshot> {
@@ -543,8 +604,8 @@ export class MenuService {
         await client.query(
           `INSERT INTO dishes
             (id, name, emoji, category_id, description, tag, difficulty, minutes, colors,
-             image, ingredients, calories, position)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11::jsonb, $12, $13)`,
+             image, ingredients, calories, steps, position)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11::jsonb, $12, $13::jsonb, $14)`,
           [
             built.dish.id,
             built.dish.name,
@@ -558,6 +619,7 @@ export class MenuService {
             built.dish.image,
             JSON.stringify(built.dish.ingredients),
             built.dish.calories,
+            JSON.stringify(built.dish.steps),
             positionResult.rows[0].position
           ]
         );
@@ -605,6 +667,7 @@ export class MenuService {
              image = $10,
              ingredients = $11::jsonb,
              calories = $12,
+             steps = $13::jsonb,
              updated_at = now()
            WHERE id = $1`,
           [
@@ -619,7 +682,8 @@ export class MenuService {
             JSON.stringify(built.dish.colors),
             built.dish.image,
             JSON.stringify(built.dish.ingredients),
-            built.dish.calories
+            built.dish.calories,
+            JSON.stringify(built.dish.steps)
           ]
         );
 

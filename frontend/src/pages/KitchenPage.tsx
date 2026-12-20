@@ -5,7 +5,7 @@ import '../styles/kitchen.css';
 import { useServerEvents } from '../hooks/useServerEvents';
 import { ADMIN_API_EVENTS_URL, api } from '../lib/api';
 import { isStaleServerTime, serverTimeMs } from '../lib/freshness';
-import type { Category, Dish, MenuSnapshot, Order } from '../types';
+import type { Category, Dish, KitchenDish, MenuSnapshot, Order } from '../types';
 import { AccessPanel } from './kitchen/AccessPanel';
 import { CategorySheet } from './kitchen/CategorySheet';
 import { ConfirmDialog } from './kitchen/ConfirmDialog';
@@ -22,11 +22,13 @@ import { useToasts } from './kitchen/hooks';
 import { BrandMark, Icon } from './kitchen/icons';
 import { MenuPanel } from './kitchen/MenuPanel';
 import { OrdersPanel } from './kitchen/OrdersPanel';
+import { KitchenDishDetailSheet } from './kitchen/KitchenDishDetailSheet';
 import { HistoryPanel } from './kitchen/HistoryPanel';
 import { ToastStack } from './kitchen/ToastStack';
 import type {
   AiStatusState,
   ConfirmOptions,
+  KitchenDishDetailTarget,
   KitchenTab,
   OrdersSource,
   SheetState
@@ -69,6 +71,8 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
   const [bootError, setBootError] = useState('');
   const [booted, setBooted] = useState(false);
   const [sheet, setSheet] = useState<SheetState | null>(null);
+  const [dishDetail, setDishDetail] =
+    useState<KitchenDishDetailTarget | null>(null);
   const [confirm, setConfirm] = useState<ConfirmOptions | null>(null);
   const [unsupported, setUnsupported] = useState(false);
   const [hadOnline, setHadOnline] = useState(false);
@@ -417,13 +421,29 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
     void syncMenu();
   }, [syncMenu]);
 
-  const openDishSheet = (dish: Dish | null) => {
+  const openDishSheet = async (
+    dish: Dish | null,
+    preloaded: KitchenDish | null = null
+  ) => {
     if (menu.categories.length === 0) {
       pushToast('还没有分类，请先新增一个分类。', 'error');
       return;
     }
     if (aiStatus.error) void loadAiStatus();
-    setSheet({ type: 'dish', dish });
+    if (preloaded) {
+      setSheet({ type: 'dish', dish: preloaded });
+      return;
+    }
+    if (!dish) {
+      setSheet({ type: 'dish', dish: null });
+      return;
+    }
+    try {
+      const result = await api.getKitchenDish(dish.id);
+      setSheet({ type: 'dish', dish: result.dish });
+    } catch (error) {
+      pushToast(describeError(error, '读取菜品失败，请再试一次。'), 'error');
+    }
   };
 
   const openCategorySheet = (category: Category | null) => {
@@ -721,6 +741,7 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
               askConfirm={askConfirm}
               pushToast={pushToast}
               onGoMenu={() => selectTab('menu')}
+              onOpenDish={(dishId, name) => setDishDetail({ dishId, name })}
             />
             <HistoryPanel
               orders={orders}
@@ -738,8 +759,8 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
               onSyncMenu={handleSyncMenu}
               askConfirm={askConfirm}
               pushToast={pushToast}
-              onAddDish={() => openDishSheet(null)}
-              onEditDish={(dish) => openDishSheet(dish)}
+              onAddDish={() => void openDishSheet(null)}
+              onEditDish={(dish) => void openDishSheet(dish)}
               onAddCategory={() => openCategorySheet(null)}
               onEditCategory={(category) => openCategorySheet(category)}
             />
@@ -784,6 +805,19 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
           onClose={() => setSheet(null)}
           onSaved={handleCategorySaved}
           onSyncMenu={handleSyncMenu}
+        />
+      ) : null}
+
+      {dishDetail ? (
+        <KitchenDishDetailSheet
+          dishId={dishDetail.dishId}
+          fallbackName={dishDetail.name}
+          categories={menu.categories}
+          onClose={() => setDishDetail(null)}
+          onEdit={(dish) => {
+            setDishDetail(null);
+            void openDishSheet(null, dish);
+          }}
         />
       ) : null}
 

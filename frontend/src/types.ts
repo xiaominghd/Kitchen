@@ -48,6 +48,11 @@ export interface Dish {
   calories: number | null;
 }
 
+/** 后厨详情/编辑使用的菜品，包含做法步骤；点餐端菜单接口不返回 steps。 */
+export interface KitchenDish extends Dish {
+  steps: string[];
+}
+
 export interface MenuSnapshot {
   categories: Category[];
   dishes: Dish[];
@@ -65,6 +70,8 @@ export interface DishFieldsInput {
   colors?: [string, string];
   ingredients?: DishIngredientInput[];
   calories?: number | null;
+  /** 后厨做法步骤；点餐端不展示。 */
+  steps?: string[];
   /**
    * 上传/替换图片：data URL（image/jpeg、image/png、image/webp）。
    * 不要直接提交 image 字段，服务端只接受 imageData / removeImage。
@@ -178,6 +185,7 @@ export interface AiDishDetails {
   description: string;
   ingredients: DishIngredient[];
   calories: number;
+  steps: string[];
 }
 
 export interface AiRecommendation {
@@ -206,6 +214,11 @@ export interface ApiErrorPayload {
 
 export interface MenuResponse extends ApiSuccess, MenuSnapshot {
   serverTime: string;
+}
+
+/** 后厨单个菜品详情（包含做法）。 */
+export interface KitchenDishResponse extends ApiSuccess {
+  dish: KitchenDish;
 }
 
 export interface StateResponse extends ApiSuccess {

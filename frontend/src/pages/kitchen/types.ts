@@ -1,4 +1,4 @@
-import type { AiStatusResponse, Category, Dish } from '../../types';
+import type { AiStatusResponse, Category, KitchenDish } from '../../types';
 
 export type KitchenTab = 'orders' | 'history' | 'menu' | 'access';
 
@@ -31,5 +31,11 @@ export interface AiStatusState {
 }
 
 export type SheetState =
-  | { type: 'dish'; dish: Dish | null }
+  | { type: 'dish'; dish: KitchenDish | null }
   | { type: 'category'; category: Category | null };
+
+/** 后厨订单小票上点开菜品时，先记录 id 与订单快照里的名字。 */
+export interface KitchenDishDetailTarget {
+  dishId: string;
+  name: string;
+}

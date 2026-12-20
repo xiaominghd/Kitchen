@@ -24,6 +24,7 @@ import type {
   CreateOrderInput,
   EntryTablesResponse,
   HealthResponse,
+  KitchenDishResponse,
   MenuResponse,
   MyCodesResponse,
   OrderResponse,
@@ -126,6 +127,20 @@ function expectMenuResponse(payload: unknown): MenuResponse {
     invalidResponse(payload);
   }
   return payload as unknown as MenuResponse;
+}
+
+function expectKitchenDishResponse(payload: unknown): KitchenDishResponse {
+  if (
+    !isRecord(payload) ||
+    payload.ok !== true ||
+    !isRecord(payload.dish) ||
+    typeof payload.dish.id !== 'string' ||
+    typeof payload.dish.name !== 'string' ||
+    !Array.isArray(payload.dish.steps)
+  ) {
+    invalidResponse(payload);
+  }
+  return payload as unknown as KitchenDishResponse;
 }
 
 function expectStateResponse(payload: unknown): StateResponse {
@@ -320,6 +335,17 @@ export const api = {
   /** 点餐端（点过的菜、菜单同步）。 */
   getMenu(): Promise<MenuResponse> {
     return apiRequest<MenuResponse>('/api/menu').then(expectMenuResponse);
+  },
+
+  /** 后厨：读取单个菜品详情（包含做法步骤）。 */
+  getKitchenDish(
+    dishId: string,
+    options: { signal?: AbortSignal } = {}
+  ): Promise<KitchenDishResponse> {
+    return apiRequest<KitchenDishResponse>(
+      `/api/menu/dishes/${encodeURIComponent(dishId)}`,
+      { signal: options.signal }
+    ).then(expectKitchenDishResponse);
   },
 
   getState(): Promise<StateResponse> {
