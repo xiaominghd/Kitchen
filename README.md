@@ -107,6 +107,7 @@ docker compose exec -T api node dist/scripts/migrate-legacy.js
 - **v4.4.0 上线验证（2026-12-20 12:14）**：入口、点餐、点过的菜、登录后厨、后厨首页页签/品牌均为 `HelloKitchen`；页面不再出现“购物车”，统一为“已选”；点餐引导、AI 弹层说明、表单小字、后厨面板说明等已清理；真实 AI 推荐结果先显示，按钮为“保留原来的菜 / 替换已选并去下单”；未提交测试订单；浏览器控制台错误 0。
 - **v4.5.0 上线验证（2026-12-20 12:37）**：生产后厨订单 #1007 小票里 4 个菜名都显示为可点击按钮，实际点开“手撕包菜”进入只读菜品详情（该单菜品暂无做法，显示“还没有做法”）；`GET /api/menu/dishes/tomato-beef` 返回 6 步做法，点餐端 `/api/menu` 仍不返回 `steps`；真实 DeepSeek 生成“番茄炒蛋”返回 5 步做法（未保存）；点餐端详情无“做法”，后厨编辑表单能读回做法；本次验证未创建/修改订单；浏览器控制台错误 0。
 - **v4.6.0 上线验证（2026-12-20 13:22）**：生产 schema 升到 3，`orders.title/rating/review` 和 `order_photos` 已创建；点餐方可在历史页打开 #1007 的用餐记录，真实 DeepSeek“AI 起名”返回“清爽家常四菜汤”（未保存）；后厨修改记录被 403 拒绝；生产订单/记录没有测试写入；浏览器控制台错误 0。
+- **v4.7.0 上线验证（2026-12-20 15:16）**：生产镜像升到 v4.7.0 且容器健康；点餐端悬浮 AI 按钮已移除、历史页不再有“上次吃得不错”重复卡；390px 记录弹层“保存记录”完整在首屏，标题、菜名摘要和关闭按钮正常；后厨标签为“接单/历史/菜单管理/访问码”，历史页标题为“历史订单”，清空确认明确说明会删除用餐记录、评分、文字且无法恢复；生产未发生测试写入，浏览器控制台错误 0。
 - **多智能体 QA（2026-12-19）**：4 个独立智能体覆盖浏览器、API/DB、前端无障碍与生产审计；修复 2 个 P1、应用层 P2 与多项 P3 后发布 v4.0.1。问题、修复、验证证据和遗留风险见 [QA 修复报告](<docs/v4-qa-report-20261219.md>)。
 - 后端测试命令和数据库环境变量见 [backend/README.md](<backend/README.md>)。
 
@@ -118,12 +119,12 @@ docker compose exec -T api node dist/scripts/migrate-legacy.js
 | 部署目录 | `/opt/xiaoliangkou-v4` |
 | Compose 项目 | `xiaoliangkou-v4` |
 | 公网入口 | `http://39.96.217.54:8787`（TCP 8787） |
-| 镜像 | `xiaoliangkou-api:v4.6.0`、`xiaoliangkou-web:v4.6.0`（旧 `v4.5.0`、`v4.4.0`、`v4.3.1`、`v4.3.0`、`v4.2.0`、`v4.1.0`、`v4.0.0` 保留用于回滚） |
+| 镜像 | `xiaoliangkou-api:v4.7.0`、`xiaoliangkou-web:v4.7.0`（旧 `v4.6.0`、`v4.5.0`、`v4.4.0`、`v4.3.1`、`v4.3.0`、`v4.2.0`、`v4.1.0`、`v4.0.0` 保留用于回滚） |
 | 访问控制 | 后厨管理密码已设置；默认地方“小两口食堂”已有 1 个长期码（不写入仓库）；点餐需要访问码 |
 | 数据库 | PostgreSQL 16（volume `xiaoliangkou-v4_pgdata`） |
 | 图片 | volume `xiaoliangkou-v4_uploads` |
 | 配置 | `/opt/xiaoliangkou-v4/config/{notify,ai}.json`（容器内以 UID 1000 只读挂载） |
-| 迁移数据 | schema v3；当前分类 7、菜品 14、订单 2（#1006、#1007，均已开饭）；下一个订单号 1008；用餐记录尚未批量补填 |
+| 迁移数据 | schema v3；当前分类 7、菜品 14、订单 2（#1006、#1007，均已开饭）；下一个订单号 1008；#1007 已填订单名称和 5 星评分，无文字和照片 |
 | 旧系统 | `/opt/xiaoliangkou-canteen` 与 systemd 服务仍在盘上，但 **已停止并禁用开机自启** |
 | 旧系统备份 | `/opt/legacy-backups/xiaoliangkou-v2-*.tar.gz` |
 | v4 基线备份 | `/opt/legacy-backups/xiaoliangkou-v4-db-20261219-152255.dump`、`xiaoliangkou-v4-uploads-20261219-152255.tar.gz` |
@@ -134,6 +135,7 @@ docker compose exec -T api node dist/scripts/migrate-legacy.js
 | v4.4.0 上线前备份 | `/opt/legacy-backups/xiaoliangkou-v4-{db,uploads,config,source}-20261220-121147.*`（数据库/图片/配置/源码） |
 | v4.5.0 上线前备份 | `/opt/legacy-backups/xiaoliangkou-v4-{db,uploads,config,source}-20261220-122850.*`（数据库/图片/配置/源码） |
 | v4.6.0 上线前备份 | `/opt/legacy-backups/xiaoliangkou-v4-{db,uploads,config,source}-20261220-131811.*`（数据库/图片/配置/源码） |
+| v4.7.0 上线前备份 | `/opt/legacy-backups/xiaoliangkou-v4-{db,uploads,config,source}-20261220-151419.*`（数据库/图片/配置/源码） |
 
 常用命令：
 
