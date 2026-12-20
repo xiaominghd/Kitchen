@@ -1229,10 +1229,10 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
     setAiPickOpen(true);
   };
 
-  const handleAiPicked = (payload: AiRecommendResponse) => {
+  const handleAiApply = (payload: AiRecommendResponse) => {
     const currentMenu = menuRef.current;
+    setAiPickOpen(false);
     if (!currentMenu) {
-      setAiPickOpen(false);
       pushToast('菜单还没准备好，稍后再试一次。', 'info');
       return;
     }
@@ -1264,7 +1264,6 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
       });
     }
 
-    setAiPickOpen(false);
     if (picked.length === 0) {
       pushToast('AI 选的菜现在没有可下单的了，换一个要求再试试吧。', 'info');
       return;
@@ -1272,40 +1271,22 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
 
     const summary =
       payload.summary.trim() || `帮你从今天的菜单里选了 ${picked.length} 道菜。`;
-    const apply = () => {
-      commitCart(nextCart);
-      setAiPick({ summary, items: picked });
-      setSheetError('');
-      setSheetOpen(true);
-      setHighlight(
-        picked.length === 1
-          ? { id: picked[0].dishId, key: Date.now() }
-          : null
-      );
-      pushToast(
-        skipped > 0
-          ? `AI 选好了菜，有 ${skipped} 道菜这次没加进购物车。`
-          : `AI 选好了 ${picked.length} 道菜，已经放进购物车。`,
-        'heart',
-        4200
-      );
-    };
-
-    if (Object.keys(cartRef.current).length > 0) {
-      setConfirmRequest((previous) =>
-        previous || {
-          title: '用 AI 推荐替换购物车？',
-          text: '购物车里的菜会换成 AI 推荐的菜；已经提交的订单不受影响。',
-          okText: '替换并下单',
-          cancelText: '再想想',
-          fallbackFocusSelector: '#menuTitle',
-          onOk: apply
-        }
-      );
-      return;
-    }
-
-    apply();
+    commitCart(nextCart);
+    setAiPick({ summary, items: picked });
+    setSheetError('');
+    setSheetOpen(true);
+    setHighlight(
+      picked.length === 1
+        ? { id: picked[0].dishId, key: Date.now() }
+        : null
+    );
+    pushToast(
+      skipped > 0
+        ? `AI 选好了菜，有 ${skipped} 道菜这次没加进购物车。`
+        : `AI 选好了 ${picked.length} 道菜，已经放进购物车。`,
+      'heart',
+      4200
+    );
   };
 
   const refreshMenuManual = async () => {
@@ -2027,7 +2008,10 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
         {aiPickOpen ? (
           <AiPickSheet
             onClose={() => setAiPickOpen(false)}
-            onPicked={handleAiPicked}
+            onApply={handleAiApply}
+            dishes={menu?.dishes ?? []}
+            cartItemsCount={cartItemsCount}
+            cartDishNames={cartLines.map((line) => line.dish.name)}
           />
         ) : null}
 

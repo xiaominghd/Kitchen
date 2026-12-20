@@ -1,6 +1,6 @@
 {
   "name": "xiaoliangkou-canteen-frontend",
-  "version": "4.3.0",
+  "version": "4.3.1",
   "private": true,
   "description": "小两口食堂 v4 前端：React + Vite + TypeScript（只通过 /api 与 /uploads 访问后端）",
   "type": "module",
