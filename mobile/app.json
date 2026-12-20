@@ -1,0 +1,51 @@
+{
+  "expo": {
+    "name": "HelloKitchen",
+    "slug": "hellokitchen",
+    "scheme": "hellokitchen",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "cn.ghfspark.hellokitchen"
+    },
+    "android": {
+      "package": "cn.ghfspark.hellokitchen",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "backgroundColor": "#E7633C",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "softwareKeyboardLayoutMode": "resize",
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#FBF3E6",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 160,
+          "resizeMode": "contain"
+        }
+      ]
+    ],
+    "extra": {
+      "appUrl": "http://39.96.217.54:8787"
+    }
+  }
+}

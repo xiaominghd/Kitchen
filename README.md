@@ -92,12 +92,28 @@ docker compose exec -T api node dist/scripts/migrate-legacy.js
 - 如果不想使用仓库里的旧订单/菜单数据，把 `LEGACY_DATA_DIR` 指向空目录并跳过迁移命令即可（新库没有默认菜单种子，需要自行导入或创建菜品）。
 - 本地前端也可单独运行：`cd frontend && npm install && npm run dev`，Vite 会把 `/api`、`/uploads` 代理到 `http://localhost:3000`。后端单独运行方式见 [backend/README.md](<backend/README.md>)。
 
+## 安卓壳（本地 Expo）
+
+`mobile/` 是本地安卓壳工程，只负责把线上 H5 装进 App，不参与 Web/API 的生产构建：
+
+```powershell
+cd mobile
+npm install
+npm start          # Expo Go 预览
+npm run android    # 本机 Android SDK 构建，或使用 EAS
+```
+
+- 当前加载 `http://39.96.217.54:8787`，`app.json` 里已临时打开 Android 明文流量；切换到 HTTPS 时，把 `extra.appUrl` 改成 HTTPS，并把 `expo-build-properties` 的 `android.usesCleartextTraffic` 改为 `false`。
+- Cookie 会话、SSE、AI、用餐照片上传继续由远程 H5 处理；后厨仍用网页。
+- 第一次构建 APK 需要 Android Studio/Android SDK 或 EAS；签名密钥不要提交到 Git。使用说明见 [mobile/README.md](<mobile/README.md>)。
+
 ## 测试
 
 在本轮交付中实际执行并通过：
 
 - **后端集成测试 13/13**（真实 PostgreSQL，随机 schema）：健康检查、旧数据迁移/幂等/订单号序列、菜单与分类、订单状态机与并发唯一、图片上传/替换/删除清理、PushPlus 各触发点、SSE、历史保留、AI mock 成功/失败/超时/限流；后厨做法：菜单写入/读取、后厨单菜详情权限、AI 返回做法与缺少做法；用餐记录：标题/评分/文字校验、跨桌与后厨权限、照片上传/读取/删除/清空历史、AI 起名与失败结构；AI 帮我选：点餐会话权限、只返回当前菜单里的菜、非法 id 过滤、空要求校验；QA 回归项：NUL/孤立代理项、严格数字类型、失败请求不消耗订单号、AI 空热量、通知缺配置状态、18 并发菜单更新的最终 SSE 一致性；访问码权限项：长期码/临时码、默认时长、按餐桌隔离、角色限制、撤销立即失效与管理端登录。
 - **前端类型检查**：`npm run build`（`tsc --noEmit` + Vite 构建）通过。
+- **安卓壳（本地）**：`mobile` 的 `npm run typecheck` 通过，`npx expo-doctor` 20/20；`npx expo export --platform android` 生成 Android Hermes 字节码；`npx expo prebuild --platform android --no-install` 生成原生工程并确认 `usesCleartextTraffic=true`、包名 `cn.ghfspark.hellokitchen`、键盘 `adjustResize`。本机没有 Android SDK，尚未生成 APK、未做真机 WebView/照片选择验证。
 - **真实数据库浏览器 E2E**：旧单完成与清空、点餐下单 #1002、接单页 SSE 驱动状态、点餐页庆祝、新增菜品（图片/配料/188 千卡/简介）并 SSE 同步到点餐详情、`/test` 零 API 请求、390/1440 视口无横向溢出、页面控制台/网络错误为 0。
 - **生产验证**：真实 DeepSeek 生成（简介/配料/热量/做法、订单标题）、图片上传/读取/删除、`/` `/kitchen` `/test` 与 API 公网 200、生产只读浏览器检查、数据库与图片 volume 备份。
 - **v4.1.0 上线验证（2026-12-19 22:56）**：生产 schema 升至 2，旧订单归入 `home`；后厨管理密码已设置并创建 1 个长期码；公网入口页选桌、长期码点餐、`/history` 显示 #1006、后厨密码登录、访问码页显示长期码、退出登录和 `/test` 均通过真实浏览器验证；手机 390px 无横向溢出，控制台错误 0。
@@ -217,6 +233,7 @@ frontend/                      React/Vite/TypeScript 前端
     pages/kitchen/             接单页组件（含 AccessPanel / HistoryPanel）
     styles/                    两套页面样式、入口和访问码样式
   README.md
+mobile/                        Expo 安卓 WebView 壳（加载线上 H5，不参与生产部署）
 docker-compose.yml             v4 编排
 .env.example                   环境变量模板（不提交实际 .env）
 config/
@@ -249,6 +266,7 @@ server.js / menu-store.js / notify.js   v2 旧代码（历史归档，不参与 
 - **目前仅 HTTP**：未监听 80/443、未配置 HTTPS 证书；域名备案与安全组放行后再切换。
 - **AI 依赖外部服务**：DeepSeek 不可用时，手动填写、点餐、订单、菜单、图片和实时同步都不受影响；点餐端“AI 帮我选”会给出可重试的提示。
 - **用餐记录并发**：同一张记录被两台设备同时编辑时，仍以最后保存的版本为准；本次 UI 复核没有增加字段版本号。后厨照片只读展示支持 2 张时两列大图，但不提供全屏灯箱。
+- **安卓壳状态**：`mobile/` 已搭好 Expo WebView 壳并临时允许 HTTP（当前地址 `http://39.96.217.54:8787`），尚未打正式 APK 或真机验收；切换到 HTTPS 后要同步关闭 `usesCleartextTraffic`。返回键当前只操作 WebView 历史，尚未接管 H5 弹层关闭。
 - **单活动订单**：同一时间只允许一个进行中订单，符合两人一顿饭的节奏。
 - **不含售罄**：当前明确不做售罄/上下架状态。
 
@@ -266,3 +284,4 @@ server.js / menu-store.js / notify.js   v2 旧代码（历史归档，不参与 
 - [菜品详情与 AI PRD](<docs/prd-v3-dish-details.md>)
 - [前端 README](<frontend/README.md>)
 - [后端 README](<backend/README.md>)
+- [安卓壳（Expo）说明](<mobile/README.md>)
