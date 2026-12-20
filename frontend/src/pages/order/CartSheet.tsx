@@ -6,12 +6,23 @@ import {
   cartCount,
   estimateCartMinutes
 } from './utils';
-import { Icon } from './Icons';
+import { AiMark, Icon } from './Icons';
 import { useModalLayer } from './useModalLayer';
+
+export interface CartAiPick {
+  summary: string;
+  items: ReadonlyArray<{
+    dishId: string;
+    name: string;
+    reason: string;
+  }>;
+}
 
 export interface CartSheetProps {
   lines: ReadonlyArray<CartLine>;
   activeOrder: Order | null;
+  /** AI 帮我选带入的推荐说明；普通手动加菜时为 null。 */
+  aiPick?: CartAiPick | null;
   note: string;
   serveAfterMinutes: ServeAfterMinutes;
   submitting: boolean;
@@ -33,6 +44,7 @@ export interface CartSheetProps {
 export default function CartSheet({
   lines,
   activeOrder,
+  aiPick = null,
   note,
   serveAfterMinutes,
   submitting,
@@ -108,6 +120,29 @@ export default function CartSheet({
               <span>
                 加到订单 #{activeOrder.number}，原来的备注和开饭时间不变。
               </span>
+            </div>
+          ) : null}
+
+          {aiPick ? (
+            <div className="sheet-ai-pick" data-testid="cart-ai-pick">
+              <div className="sheet-ai-pick-head">
+                <AiMark className="sheet-ai-pick-mark" />
+                <div>
+                  <strong>AI 帮我选</strong>
+                  <span>{aiPick.summary}</span>
+                </div>
+              </div>
+              {aiPick.items.length > 0 ? (
+                <ul aria-label="AI 推荐理由">
+                  {aiPick.items.map((item) => (
+                    <li key={item.dishId}>
+                      <strong>{item.name}</strong>
+                      <span>{item.reason}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              <p>推荐已放进购物车，可以继续加减份数再下单。</p>
             </div>
           ) : null}
 

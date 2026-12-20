@@ -169,10 +169,11 @@ npm run migrate:legacy
 | GET | `/api/notify/status` | 后厨。PushPlus 启用/角色配置状态，不返回 token |
 | GET | `/api/ai/status` | 后厨。`{ok, provider, enabled, configured, model}` |
 | POST | `/api/ai/dish-details` | 后厨。AI 生成简介/配料/热量草稿 |
+| POST | `/api/ai/recommend` | 点餐会话或后厨会话。输入要求，AI 只从当前菜单里推荐菜品 |
 | GET | `/uploads/dishes/:filename` | 公开只读图片，禁止目录列举和路径穿越 |
 
 除表里标注“公开”的接口外，`/api/*` 都要带有效的点餐会话或后厨会话 Cookie：
-- 菜单写接口、访问码管理、AI、通知状态、清空历史和 `/api/admin/*` 只允许后厨管理端。
+- 菜单写接口、访问码管理、菜品 AI 生成（`/api/ai/dish-details`）、通知状态、清空历史和 `/api/admin/*` 只允许后厨管理端；点餐端 AI 推荐（`/api/ai/recommend`）允许点餐会话或后厨会话。
 - 点餐会话只能看/操作自己地方的订单和菜单；临时码会话不能派发临时码，也不能推进订单进度。
 - 后厨管理端和点餐会话各用一个 HttpOnly、SameSite=Lax Cookie；HTTPS 部署时自动加 Secure。
 
@@ -253,6 +254,19 @@ npm run migrate:legacy
 - 不返回上游响应体、请求头、API Key；服务端日志也只记录状态/错误类型
 - 默认每个 IP 每 10 分钟 20 次，进程内存固定窗口；多实例部署时需要改成共享限流（当前单实例 Compose 适用）
 
+`POST /api/ai/recommend` 请求：
+
+```json
+{ "requirements": "想吃低卡的简餐" }
+```
+
+- 需要有效的点餐会话或后厨会话；`requirements` 必填，1–200 字
+- 只把当前菜单（菜名、分类、简介、标签、难度、时间、热量、配料名）和用户要求发给模型，不发送用户/订单/图片数据
+- 系统提示要求模型只能从菜单里选 1–4 道菜，返回 `{summary, recommendations:[{dishId, reason}]}`；服务端按当前菜单校验 id、去重并限制数量
+- 成功：`{ok:true, summary, recommendations:[{dishId, reason}]}`；未知 id 会被过滤，过滤后一个有效推荐都没有时返回 `AI_BAD_RESPONSE`（502）
+- 请求校验失败返回 `BAD_AI_REQUEST`（400）；限流单独计数，默认每个 IP 每 10 分钟 20 次，返回 `AI_RATE_LIMITED`（429，带 `Retry-After`）
+- 与菜品生成接口共用 DeepSeek 配置和错误码，但不使用同一个限流池
+
 ### 安全
 
 - 默认启用 `helmet` 安全头；不启用 CORS（前端与 API 同源，由 Caddy 代理）
@@ -286,6 +300,7 @@ npm test
 - PushPlus mock 全部触发点及上游失败不影响主流程
 - 图片上传/读取/替换/移除/删除清理、真实格式校验、2.5 MB / 100 KB / 8 MB 限额、路径穿越、目录列举
 - AI mock 成功、上游失败、超时、响应解析/结构错误、限流、未配置、未启用
+- AI 帮我选：点餐会话权限、成功推荐、空要求校验、非法菜品 id 过滤后的失败响应
 - 最后一个分类不可删（含并发）与历史订单快照
 - 访问码权限：长期码/临时码、码与桌匹配、默认时长与上下限、按桌隔离订单和 SSE、临时码不能管理订单、撤销码立即失效、后厨登录/退出
 

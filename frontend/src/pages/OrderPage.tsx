@@ -7,6 +7,7 @@ import {
 } from 'react';
 import { Link } from 'react-router-dom';
 import type {
+  AiRecommendResponse,
   Dish,
   Order,
   OrderIdentity,
@@ -25,6 +26,8 @@ import '../styles/order.css';
 import DishCard from './order/DishCard';
 import DishDetail from './order/DishDetail';
 import CartSheet from './order/CartSheet';
+import type { CartAiPick } from './order/CartSheet';
+import AiPickSheet from './order/AiPickSheet';
 import { ActiveOrderCard } from './order/OrderRail';
 import InviteSheet from './order/InviteSheet';
 import {
@@ -37,7 +40,7 @@ import type {
   ToastItem,
   ToastTone
 } from './order/Overlays';
-import { BrandMark, Icon } from './order/Icons';
+import { AiMark, BrandMark, Icon } from './order/Icons';
 import {
   BASE_TITLE,
   buildCartLines,
@@ -339,6 +342,8 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
     useState<ConfirmRequest | null>(null);
   const [celebration, setCelebration] = useState<Order | null>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [aiPickOpen, setAiPickOpen] = useState(false);
+  const [aiPick, setAiPick] = useState<CartAiPick | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
   const [highlight, setHighlight] = useState<{
     id: string;
@@ -830,13 +835,18 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
     ? categoryNameMap.get(selectedDish.category) || selectedDish.category
     : '';
 
-  const randomDisabled = !booted || filteredDishes.length === 0;
+  const aiPickDisabled = !booted || (menu?.dishes.length ?? 0) === 0;
   const hasRail = Boolean(booted && activeOrder);
   const hasCart = booted && cartItemsCount > 0;
   const showCartSheet =
     sheetOpen && (cartItemsCount > 0 || submitting);
   const anyModal = Boolean(
-    selectedDish || showCartSheet || confirmRequest || celebration || inviteOpen
+    selectedDish ||
+      showCartSheet ||
+      confirmRequest ||
+      celebration ||
+      inviteOpen ||
+      aiPickOpen
   );
 
   let displayConnection: ServerConnectionState = 'connecting';
@@ -931,6 +941,7 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
     if (cartLines.length === 0) {
       setSheetOpen(false);
       setSheetError('');
+      setAiPick(null);
     }
   }, [cartLines.length, sheetOpen, submitting]);
 
@@ -1138,6 +1149,7 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
     if (submittingRef.current) return;
     setSheetOpen(false);
     setSheetError('');
+    setAiPick(null);
   };
 
   const handleSheetIncrement = (dishId: string) => {
@@ -1212,22 +1224,88 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
     setFilter(EMPTY_FILTER);
   };
 
-  const handleRandomPick = () => {
-    if (filteredDishes.length === 0) {
-      pushToast('当前条件下没有可选的菜。', 'info');
+  const handleOpenAiPick = () => {
+    if (aiPickDisabled) return;
+    setAiPickOpen(true);
+  };
+
+  const handleAiPicked = (payload: AiRecommendResponse) => {
+    const currentMenu = menuRef.current;
+    if (!currentMenu) {
+      setAiPickOpen(false);
+      pushToast('菜单还没准备好，稍后再试一次。', 'info');
       return;
     }
-    const dish =
-      filteredDishes[Math.floor(Math.random() * filteredDishes.length)];
-    const result = addDishToCart(dish.id, 1);
-    if (result.added > 0) {
-      pushToast(`就它了：${dish.name}`, 'heart');
-      setHighlight({ id: dish.id, key: Date.now() });
+
+    const active = getActiveOrder(ordersRef.current);
+    const activeQty: Record<string, number> = {};
+    if (active) {
+      for (const item of active.items) {
+        activeQty[item.id] = (activeQty[item.id] || 0) + (Number(item.qty) || 0);
+      }
+    }
+
+    const nextCart: Record<string, number> = {};
+    const picked: Array<{ dishId: string; name: string; reason: string }> = [];
+    let skipped = 0;
+    for (const recommendation of payload.recommendations) {
+      const dish = currentMenu.dishes.find(
+        (entry) => entry.id === recommendation.dishId
+      );
+      if (!dish || (activeQty[dish.id] || 0) >= 9) {
+        skipped += 1;
+        continue;
+      }
+      nextCart[dish.id] = 1;
+      picked.push({
+        dishId: dish.id,
+        name: dish.name,
+        reason: recommendation.reason
+      });
+    }
+
+    setAiPickOpen(false);
+    if (picked.length === 0) {
+      pushToast('AI 选的菜现在没有可下单的了，换一个要求再试试吧。', 'info');
       return;
     }
-    if (result.limitReached && result.dish) {
-      pushToast(`${result.dish.name} 每道最多点 9 份哦。`, 'info');
+
+    const summary =
+      payload.summary.trim() || `帮你从今天的菜单里选了 ${picked.length} 道菜。`;
+    const apply = () => {
+      commitCart(nextCart);
+      setAiPick({ summary, items: picked });
+      setSheetError('');
+      setSheetOpen(true);
+      setHighlight(
+        picked.length === 1
+          ? { id: picked[0].dishId, key: Date.now() }
+          : null
+      );
+      pushToast(
+        skipped > 0
+          ? `AI 选好了菜，有 ${skipped} 道菜这次没加进购物车。`
+          : `AI 选好了 ${picked.length} 道菜，已经放进购物车。`,
+        'heart',
+        4200
+      );
+    };
+
+    if (Object.keys(cartRef.current).length > 0) {
+      setConfirmRequest((previous) =>
+        previous || {
+          title: '用 AI 推荐替换购物车？',
+          text: '购物车里的菜会换成 AI 推荐的菜；已经提交的订单不受影响。',
+          okText: '替换并下单',
+          cancelText: '再想想',
+          fallbackFocusSelector: '#menuTitle',
+          onOk: apply
+        }
+      );
+      return;
     }
+
+    apply();
   };
 
   const refreshMenuManual = async () => {
@@ -1263,6 +1341,7 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
     setNote('');
     setServeAfterMinutes(0);
     setSheetError('');
+    setAiPick(null);
     setSheetOpen(false);
     submittingRef.current = false;
     setSubmitting(false);
@@ -1657,18 +1736,18 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
                       </p>
                     </div>
                     <button
-                      className="btn btn-soft random-btn"
+                      className="btn btn-soft ai-pick-btn"
                       type="button"
-                      disabled={randomDisabled}
+                      disabled={aiPickDisabled}
                       title={
-                        randomDisabled
-                          ? '当前没有可选的菜'
-                          : '从当前筛选结果里随机选一道'
+                        aiPickDisabled
+                          ? '菜单还没准备好'
+                          : '输入要求，让 AI 从今天的菜单里帮你选'
                       }
-                      onClick={handleRandomPick}
-                      data-testid="random-dish-button"
+                      onClick={handleOpenAiPick}
+                      data-testid="ai-pick-button"
                     >
-                      <Icon name="dice" /> 帮我选一道
+                      <AiMark className="ai-mark ai-pick-btn-mark" /> AI 帮我选
                     </button>
                   </header>
 
@@ -1916,6 +1995,7 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
           <CartSheet
             lines={cartLines}
             activeOrder={activeOrder}
+            aiPick={aiPick}
             note={note}
             serveAfterMinutes={serveAfterMinutes}
             submitting={submitting}
@@ -1944,6 +2024,13 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
           <InviteSheet onClose={() => setInviteOpen(false)} />
         ) : null}
 
+        {aiPickOpen ? (
+          <AiPickSheet
+            onClose={() => setAiPickOpen(false)}
+            onPicked={handleAiPicked}
+          />
+        ) : null}
+
         {celebration ? (
           <Celebration
             key={celebration.id}
@@ -1953,6 +2040,19 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
         ) : null}
 
         <ToastStack toasts={toasts} onDismiss={dismissToast} />
+
+        {!aiPickDisabled && !anyModal ? (
+          <button
+            className="ai-fab"
+            type="button"
+            onClick={handleOpenAiPick}
+            aria-label="AI 帮我选菜"
+            title="AI 帮我选"
+            data-testid="ai-fab"
+          >
+            <AiMark className="ai-fab-mark" />
+          </button>
+        ) : null}
       </div>
     </div>
   );

@@ -109,6 +109,35 @@ export function Icon({
   );
 }
 
+/** AI 帮我选的小标记：一碗热饭 + 一点星芒。 */
+export function AiMark({ className = '' }: { className?: string }) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 32 32"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path
+        d="M7 15h18c-.6 5.2-3.9 8.7-9 8.7S7.6 20.2 7 15Z"
+        fill="currentColor"
+      />
+      <path
+        d="M11.5 11.5c-1-1.1.9-1.7 0-2.9M16 11.5c-1-1.1.9-1.7 0-2.9M20.5 11.5c-1-1.1.9-1.7 0-2.9"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+        opacity=".68"
+      />
+      <path
+        d="M24.5 4.5l1.1 2.6 2.6 1.1-2.6 1.1-1.1 2.6-1.1-2.6-2.6-1.1 2.6-1.1Z"
+        fill="currentColor"
+      />
+    </svg>
+  );
+}
+
 /** 小两口食堂的品牌标记（碗与爱心），沿用旧点餐页的形状。 */
 export function BrandMark({ className = '' }: { className?: string }) {
   return (

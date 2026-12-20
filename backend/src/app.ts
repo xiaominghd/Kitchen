@@ -9,7 +9,7 @@ import { MenuService } from './services/menu';
 import { OrderService, type OrderScope } from './services/orders';
 import { EventHub } from './services/event-hub';
 import { Notifier } from './services/notify';
-import { AiService, parseAiDishInput } from './services/ai';
+import { AiService, parseAiDishInput, parseAiRecommendInput } from './services/ai';
 import {
   AccessService,
   ADMIN_SESSION_COOKIE,
@@ -148,6 +148,7 @@ export function createApp(dependencies: AppDependencies): CreatedApp {
   const redeemLimiter = new InMemoryRateLimiter({ windowMs: 10 * 60 * 1000, maxRequests: 30 });
   const adminAuthLimiter = new InMemoryRateLimiter({ windowMs: 10 * 60 * 1000, maxRequests: 15 });
   const inviteLimiter = new InMemoryRateLimiter({ windowMs: 60 * 60 * 1000, maxRequests: 30 });
+  const recommendLimiter = new InMemoryRateLimiter({ windowMs: 10 * 60 * 1000, maxRequests: 20 });
 
   const enforceLimit = (
     limiter: InMemoryRateLimiter,
@@ -518,6 +519,22 @@ export function createApp(dependencies: AppDependencies): CreatedApp {
 
     const details = await ai.generateDishDetails(input);
     res.json({ ok: true, ...details });
+  });
+
+  // 点餐端：从当前菜单里推荐菜品；只返回真实存在的菜品 id。
+  app.post('/api/ai/recommend', requireAnySession, async (req, res) => {
+    ai.ensureAvailable();
+    const requirements = parseAiRecommendInput(req.body);
+    enforceLimit(
+      recommendLimiter,
+      clientKey(req),
+      res,
+      'AI 推荐太频繁了，请稍后再试。',
+      'AI_RATE_LIMITED'
+    );
+    const menu = await menuService.getMenu();
+    const result = await ai.recommendDishes(requirements, menu);
+    res.json({ ok: true, ...result });
   });
 
   app.post('/api/menu/categories', requireAdmin, async (req, res) => {

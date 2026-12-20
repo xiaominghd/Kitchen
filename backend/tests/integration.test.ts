@@ -66,6 +66,8 @@ type AiMode =
   | 'empty_calories'
   | 'bad_unicode';
 
+type AiRecommendMode = 'success' | 'invalid_id' | 'malformed';
+
 interface CapturedAi {
   body: Record<string, unknown>;
   headers: http.IncomingHttpHeaders;
@@ -110,6 +112,8 @@ let aiServer: Server;
 let pushRequests: CapturedPush[] = [];
 let pushShouldFail = false;
 let aiMode: AiMode = 'success';
+let aiRecommendMode: AiRecommendMode = 'success';
+let aiRecommendDishIds: string[] = [];
 let aiRequests: CapturedAi[] = [];
 
 function sleep(ms: number): Promise<void> {
@@ -194,6 +198,29 @@ function mockAiUpstream(): Server {
     if (aiMode === 'timeout') {
       const timer = setTimeout(() => sendCompletion('{"description":"测试简介","ingredients":[],"calories":1}'), 900);
       res.on('close', () => clearTimeout(timer));
+      return;
+    }
+
+    const messages = Array.isArray(parsed.messages)
+      ? (parsed.messages as Array<{ content?: unknown }>)
+      : [];
+    const systemText = typeof messages[0]?.content === 'string' ? messages[0].content : '';
+    if (systemText.includes('点餐助手')) {
+      let recommendationContent = JSON.stringify({
+        summary: '低卡又适合简餐的一餐',
+        recommendations: aiRecommendDishIds.map((id) => ({
+          dishId: id,
+          reason: '热量不高，适合简餐'
+        }))
+      });
+      if (aiRecommendMode === 'malformed') recommendationContent = '这不是 JSON';
+      if (aiRecommendMode === 'invalid_id') {
+        recommendationContent = JSON.stringify({
+          summary: '低卡推荐',
+          recommendations: [{ dishId: 'not-in-menu', reason: '菜单里不存在' }]
+        });
+      }
+      sendCompletion(recommendationContent);
       return;
     }
 
@@ -2099,6 +2126,41 @@ test('访问码权限：长期码/临时码、默认时长、按餐桌隔离与�
   assert.equal(session.status, 200, session.text);
   assert.equal(session.body.order.tableId, tableId);
   assert.equal(session.body.order.role, 'member');
+
+  // AI 帮我选：点餐会话可以调用，只返回当前菜单里的菜。
+  aiRecommendMode = 'success';
+  aiRecommendDishIds = [dishId];
+  const aiRecommend = await api(
+    'POST',
+    '/api/ai/recommend',
+    { requirements: '低卡的简餐' },
+    { cookie: memberCookie }
+  );
+  assert.equal(aiRecommend.status, 200, aiRecommend.text);
+  assert.equal(aiRecommend.body.ok, true);
+  assert.equal(aiRecommend.body.summary, '低卡又适合简餐的一餐');
+  assert.deepEqual(aiRecommend.body.recommendations, [
+    { dishId, reason: '热量不高，适合简餐' }
+  ]);
+  assert.ok(!JSON.stringify(aiRecommend.body).includes('steps'));
+
+  assertError(
+    await api('POST', '/api/ai/recommend', { requirements: '低卡的简餐' }, { cookie: null }),
+    401,
+    'AUTH_REQUIRED'
+  );
+  assertError(
+    await api('POST', '/api/ai/recommend', { requirements: '   ' }, { cookie: memberCookie }),
+    400,
+    'BAD_AI_REQUEST'
+  );
+  aiRecommendMode = 'invalid_id';
+  assertError(
+    await api('POST', '/api/ai/recommend', { requirements: '低卡的简餐' }, { cookie: memberCookie }),
+    502,
+    'AI_BAD_RESPONSE'
+  );
+  aiRecommendMode = 'success';
 
   // 长期码点餐，只看到自己餐桌的订单。
   const memberOrder = await api(

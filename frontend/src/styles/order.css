@@ -915,7 +915,7 @@
   line-height: 1.6;
 }
 
-.order-page .random-btn {
+.order-page .ai-pick-btn {
   flex: none;
   min-height: 42px;
 }
@@ -2491,7 +2491,7 @@
     font-size: 1.75rem;
   }
 
-  .order-page .random-btn {
+  .order-page .ai-pick-btn {
     min-height: 40px;
     padding: 8px 13px;
     font-size: 12px;
@@ -4150,5 +4150,316 @@
 
   .history-last {
     padding: 14px;
+  }
+}
+
+/* ==========================================================================
+   AI 帮我选
+   ========================================================================== */
+
+.order-page .ai-pick-btn .ai-pick-btn-mark {
+  width: 16px;
+  height: 16px;
+}
+
+.order-page .ai-fab {
+  position: fixed;
+  right: clamp(14px, 3vw, 28px);
+  bottom: max(22px, env(safe-area-inset-bottom));
+  z-index: 55;
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 50%;
+  background: var(--green);
+  color: #fbf1dd;
+  box-shadow: 0 14px 30px -16px rgba(35, 56, 44, 0.88);
+  transition: transform 0.16s ease, background-color 0.16s ease;
+}
+
+.order-page .ai-fab:hover {
+  background: var(--green-2);
+  transform: translateY(-2px);
+}
+
+.order-page .ai-fab-mark {
+  width: 28px;
+  height: 28px;
+}
+
+.order-page .order-app.has-cart .ai-fab {
+  bottom: calc(88px + env(safe-area-inset-bottom));
+}
+
+.order-page .ai-pick-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 210;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(30, 24, 16, 0.46);
+}
+
+.order-page .ai-pick-sheet {
+  width: min(480px, 100%);
+  max-height: 90vh;
+  overflow-y: auto;
+  padding: 22px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: 0 24px 60px -28px rgba(20, 14, 8, 0.65);
+}
+
+.order-page .ai-pick-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.order-page .ai-pick-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.order-page .ai-pick-mark {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--green);
+  color: #fbf1dd;
+}
+
+.order-page .ai-pick-mark svg {
+  width: 28px;
+  height: 28px;
+}
+
+.order-page .ai-pick-kicker {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.order-page .ai-pick-head h2 {
+  margin: 1px 0 0;
+  color: var(--green);
+  font-size: 22px;
+}
+
+.order-page .ai-pick-close {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--muted);
+}
+
+.order-page .ai-pick-close:hover {
+  background: #f2e8d8;
+  color: var(--ink);
+}
+
+.order-page .ai-pick-lead {
+  margin: 14px 0 16px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.order-page .ai-pick-form {
+  display: grid;
+  gap: 8px;
+}
+
+.order-page .ai-pick-label {
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.order-page .ai-pick-input {
+  width: 100%;
+  min-height: 88px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: #fffdf9;
+  font-size: 14px;
+  line-height: 1.7;
+  resize: vertical;
+}
+
+.order-page .ai-pick-input::placeholder {
+  color: #b3a591;
+}
+
+.order-page .ai-pick-count {
+  margin-top: -4px;
+  color: #b3a591;
+  font-size: 11px;
+  text-align: right;
+}
+
+.order-page .ai-pick-examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 2px 0 4px;
+}
+
+.order-page .ai-pick-example {
+  min-height: 32px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #fbf6ec;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.order-page .ai-pick-example:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  background: #f6eddd;
+}
+
+.order-page .ai-pick-example:disabled {
+  opacity: 0.55;
+}
+
+.order-page .ai-pick-error {
+  color: #9c3f20;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.order-page .ai-pick-submit {
+  width: 100%;
+  margin-top: 4px;
+}
+
+.order-page .ai-pick-submit .spinner {
+  width: 16px;
+  height: 16px;
+  border-color: rgba(255, 247, 236, 0.35);
+  border-top-color: #fff7ec;
+}
+
+.order-page .ai-pick-note {
+  margin: 16px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.7;
+}
+
+/* AI 推荐带入下单页的说明 */
+.order-page .sheet-ai-pick {
+  margin: 12px 0 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: #f8efdf;
+}
+
+.order-page .sheet-ai-pick-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.order-page .sheet-ai-pick-mark {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  color: var(--green);
+}
+
+.order-page .sheet-ai-pick-head div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.order-page .sheet-ai-pick-head strong {
+  color: var(--green);
+  font-size: 12.5px;
+}
+
+.order-page .sheet-ai-pick-head span {
+  color: var(--ink-2);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.order-page .sheet-ai-pick ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.order-page .sheet-ai-pick li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.order-page .sheet-ai-pick li strong {
+  color: var(--ink-2);
+  font-weight: 600;
+}
+
+.order-page .sheet-ai-pick p {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+@media (max-width: 760px) {
+  .order-page .ai-pick-overlay {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .order-page .ai-pick-sheet {
+    width: 100%;
+    max-height: 92vh;
+    border-radius: 14px 14px 0 0;
+  }
+}
+
+@media (max-width: 560px) {
+  .order-page .ai-fab {
+    right: 14px;
+    bottom: max(16px, env(safe-area-inset-bottom));
+    width: 48px;
+    height: 48px;
+  }
+
+  .order-page .ai-fab-mark {
+    width: 26px;
+    height: 26px;
+  }
+
+  .order-page .order-app.has-cart .ai-fab {
+    bottom: calc(84px + env(safe-area-inset-bottom));
   }
 }

@@ -17,6 +17,7 @@ import type {
   AdminAuthResponse,
   AiDishDetailsResponse,
   AiDishInput,
+  AiRecommendResponse,
   AiStatusResponse,
   CreateCategoryInput,
   CreateDishInput,
@@ -429,6 +430,35 @@ export const api = {
       method: 'POST',
       body: input,
       signal: options.signal
+    });
+  },
+
+  /** 点餐端：输入需求，让 AI 从当前菜单里推荐菜品。 */
+  recommendDishes(
+    requirements: string,
+    options: { signal?: AbortSignal } = {}
+  ): Promise<AiRecommendResponse> {
+    return apiRequest<AiRecommendResponse>('/api/ai/recommend', {
+      method: 'POST',
+      body: { requirements },
+      signal: options.signal
+    }).then((payload) => {
+      if (
+        !payload ||
+        payload.ok !== true ||
+        typeof payload.summary !== 'string' ||
+        !Array.isArray(payload.recommendations)
+      ) {
+        invalidResponse(payload);
+      }
+      const recommendations = payload.recommendations.filter(
+        (item) =>
+          item &&
+          typeof item.dishId === 'string' &&
+          typeof item.reason === 'string'
+      );
+      if (recommendations.length === 0) invalidResponse(payload);
+      return { ...payload, recommendations };
     });
   },
 

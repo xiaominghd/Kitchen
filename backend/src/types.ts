@@ -74,3 +74,13 @@ export interface AiDishDetails {
   ingredients: DishIngredient[];
   calories: number;
 }
+
+export interface AiRecommendation {
+  dishId: string;
+  reason: string;
+}
+
+export interface AiRecommendationsResult {
+  summary: string;
+  recommendations: AiRecommendation[];
+}

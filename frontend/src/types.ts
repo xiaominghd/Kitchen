@@ -180,6 +180,16 @@ export interface AiDishDetails {
   calories: number;
 }
 
+export interface AiRecommendation {
+  dishId: string;
+  reason: string;
+}
+
+export interface AiRecommendResponse extends ApiSuccess {
+  summary: string;
+  recommendations: AiRecommendation[];
+}
+
 /* -------------------------------------------------------------------------- */
 /* API 响应                                                                    */
 /* -------------------------------------------------------------------------- */
