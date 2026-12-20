@@ -109,43 +109,37 @@ export default function DishDetail({
               </span>
             </div>
 
-            <section
-              className="dish-detail-section dish-detail-intro"
-              aria-labelledby="dish-detail-intro-title"
-              data-testid="dish-detail-intro"
-            >
-              <h3 id="dish-detail-intro-title">简介</h3>
-              {dish.description ? (
+            {dish.description ? (
+              <section
+                className="dish-detail-section dish-detail-intro"
+                aria-labelledby="dish-detail-intro-title"
+                data-testid="dish-detail-intro"
+              >
+                <h3 id="dish-detail-intro-title">简介</h3>
                 <p className="dish-detail-desc">{dish.description}</p>
-              ) : (
-                <p className="dish-detail-desc dish-detail-desc-empty">
-                  这道菜还没有写简介。
-                </p>
-              )}
-            </section>
+              </section>
+            ) : null}
 
-            <section
-              className="dish-detail-section"
-              aria-labelledby="dish-detail-calories-title"
-              data-testid="dish-detail-calories"
-            >
-              <h3 id="dish-detail-calories-title">热量</h3>
-              {calories != null && Number.isFinite(Number(calories)) ? (
+            {calories != null && Number.isFinite(Number(calories)) ? (
+              <section
+                className="dish-detail-section"
+                aria-labelledby="dish-detail-calories-title"
+                data-testid="dish-detail-calories"
+              >
+                <h3 id="dish-detail-calories-title">热量</h3>
                 <p className="dish-detail-calories-value">
                   约 <strong>{calories}</strong> 千卡/份
                 </p>
-              ) : (
-                <p className="dish-detail-empty">热量待补充（未填写）</p>
-              )}
-            </section>
+              </section>
+            ) : null}
 
-            <section
-              className="dish-detail-section"
-              aria-labelledby="dish-detail-ingredients-title"
-              data-testid="dish-detail-ingredients"
-            >
-              <h3 id="dish-detail-ingredients-title">配料</h3>
-              {ingredients.length > 0 ? (
+            {ingredients.length > 0 ? (
+              <section
+                className="dish-detail-section"
+                aria-labelledby="dish-detail-ingredients-title"
+                data-testid="dish-detail-ingredients"
+              >
+                <h3 id="dish-detail-ingredients-title">配料</h3>
                 <ul className="ingredient-list">
                   {ingredients.map((ingredient, index) => (
                     <li
@@ -163,10 +157,8 @@ export default function DishDetail({
                     </li>
                   ))}
                 </ul>
-              ) : (
-                <p className="dish-detail-empty">配料信息还没有补充</p>
-              )}
-            </section>
+              </section>
+            ) : null}
 
             {categoryName ? (
               <p className="dish-detail-category">
@@ -182,12 +174,7 @@ export default function DishDetail({
               className="dish-detail-cart-count"
               data-testid="dish-detail-cart-count"
             >
-              购物车里已有 <strong>{cartQuantity}</strong> 份
-            </span>
-            <span className="dish-detail-hint">
-              {activeOrderNumber
-                ? `确认后会并进订单 #${activeOrderNumber}`
-                : '每道最多 9 份'}
+              已选 <strong>{cartQuantity}</strong> 份
             </span>
           </div>
           <div className="dish-detail-actions">
@@ -231,7 +218,7 @@ export default function DishDetail({
               data-testid="dish-detail-add-button"
             >
               <Icon name="plus" />
-              {activeOrderNumber ? '加菜' : '加入购物车'}
+              {activeOrderNumber ? '加菜' : '加入已选'}
             </button>
           </div>
         </footer>

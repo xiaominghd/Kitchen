@@ -179,19 +179,15 @@ export function DishSheet({
     aiHint = 'AI 可用，生成后请检查再保存。';
   }
 
-  let imageStateText: string;
+  let imageStateText = '';
   if (imageBusy) {
-    imageStateText = '正在压缩和检查图片，请稍候…';
+    imageStateText = '正在处理图片…';
   } else if (previewFailed) {
-    imageStateText = '图片加载失败，已显示默认 Logo 封面。';
+    imageStateText = '图片加载失败';
   } else if (pendingImage) {
-    imageStateText = '已选择新图片，保存菜品后才会替换线上图片。';
+    imageStateText = '新图片待保存';
   } else if (originalImage && imageMode === 'remove') {
-    imageStateText = '保存后会移除现有图片，恢复默认 Logo 封面。';
-  } else if (originalImage) {
-    imageStateText = '当前使用已保存的封面图片。';
-  } else {
-    imageStateText = '还没有上传图片，使用默认 Logo 封面。';
+    imageStateText = '保存后移除图片';
   }
 
   useDialogMount(dialogRef);
@@ -563,11 +559,6 @@ export function DishSheet({
         <div className="k-sheet-head">
           <div>
             <h2 id="sheetTitle">{isEdit ? '编辑菜品' : '新增菜品'}</h2>
-            <p>
-              {isEdit
-                ? '保存后点餐页会立刻更新这道菜。'
-                : '填好后保存，点餐页马上就能看到这道菜。'}
-            </p>
           </div>
           <button
             className="k-sheet-close"
@@ -593,7 +584,7 @@ export function DishSheet({
           <div className="k-sheet-body">
             <div className="k-field">
               <label className="k-label" htmlFor="dishName">
-                菜名 <small>必填，最多 {MAX_DISH_NAME} 字</small>
+                菜名
               </label>
               <input
                 className="k-input"
@@ -613,7 +604,7 @@ export function DishSheet({
 
             <div className="k-field">
               <span className="k-label">
-                封面图片 <small>可选，JPG / PNG / WebP</small>
+                封面图片
               </span>
               <div className="k-image-widget">
                 <div className="k-image-preview" data-testid="dish-image-preview">
@@ -685,18 +676,16 @@ export function DishSheet({
                       </button>
                     ) : null}
                   </div>
-                  <p
-                    className={`k-image-state${
-                      imageBusy || pendingImage ? ' is-pending' : ''
-                    }`}
-                    data-testid="dish-image-state"
-                  >
-                    {imageStateText}
-                  </p>
-                  <p className="k-hint">
-                    原图最大 8MB，会在本地压缩到最长边约 1600px、解码后不超过 2.5MB；
-                    保存菜品时才会提交，取消不会改变线上图片。
-                  </p>
+                  {imageStateText ? (
+                    <p
+                      className={`k-image-state${
+                        imageBusy || pendingImage ? ' is-pending' : ''
+                      }`}
+                      data-testid="dish-image-state"
+                    >
+                      {imageStateText}
+                    </p>
+                  ) : null}
                 </div>
               </div>
               {imageError ? (
@@ -713,7 +702,7 @@ export function DishSheet({
             <div className="k-field-row">
               <div className="k-field">
                 <label className="k-label" htmlFor="dishEmoji">
-                  表情符号 <small>可选</small>
+                  表情符号
                 </label>
                 <input
                   className="k-input"
@@ -748,7 +737,7 @@ export function DishSheet({
               </div>
               <div className="k-field">
                 <label className="k-label" htmlFor="dishCategory">
-                  分类 <small>必填</small>
+                  分类
                 </label>
                 <select
                   className="k-select"
@@ -769,15 +758,12 @@ export function DishSheet({
                     </option>
                   ))}
                 </select>
-                <p className="k-hint">
-                  要新增或调整分类，请先关闭表单，到上方「分类」区域操作。
-                </p>
               </div>
             </div>
 
             <div className="k-field">
               <label className="k-label" htmlFor="dishTag">
-                标签 <small>可选，最多 {MAX_TAG} 字</small>
+                标签
               </label>
               <input
                 className="k-input"
@@ -797,7 +783,7 @@ export function DishSheet({
             <div className="k-field-row">
               <div className="k-field">
                 <label className="k-label" htmlFor="dishMinutes">
-                  做菜时间 <small>1–{MAX_MINUTES} 分钟</small>
+                  做菜时间
                 </label>
                 <div className="k-input-affix">
                   <input
@@ -819,7 +805,7 @@ export function DishSheet({
               </div>
               <div className="k-field">
                 <label className="k-label" htmlFor="dishDifficulty">
-                  难度 <small>最多 {MAX_DIFFICULTY} 字</small>
+                  难度
                 </label>
                 <input
                   className="k-input"
@@ -845,7 +831,7 @@ export function DishSheet({
 
             <div className="k-field">
               <span className="k-label" id="dishColorLabel">
-                配色 <small>选一套渐变</small>
+                配色
               </span>
               <div className="k-color-preview" aria-live="polite">
                 <span
@@ -916,9 +902,6 @@ export function DishSheet({
                   <span className="k-form-section-title" id="dishDetailsTitle">
                     简介、配料与热量
                   </span>
-                  <p className="k-hint">
-                    AI 只生成草稿并回填到表单，不会自动保存；请检查后再保存。
-                  </p>
                 </div>
                 <div className="k-ai-panel">
                   <button
@@ -927,7 +910,7 @@ export function DishSheet({
                     onClick={() => void handleGenerateAi()}
                     disabled={!aiReady || aiGenerating || submitting || !trimmedName}
                     aria-busy={aiGenerating}
-                    aria-describedby="dishAiStatus"
+                    aria-describedby={aiHintError ? 'dishAiStatus' : undefined}
                     title={
                       aiGenerating
                         ? 'AI 正在生成菜品资料'
@@ -946,14 +929,16 @@ export function DishSheet({
                     )}
                     {aiGenerating ? 'AI 生成中…' : 'AI 生成菜品资料'}
                   </button>
-                  <p
-                    className={`k-ai-status${aiHintError ? ' is-error' : ''}`}
-                    id="dishAiStatus"
-                    title={aiStatus.error ?? undefined}
-                    data-testid="dish-ai-status"
-                  >
-                    {aiHint}
-                  </p>
+                  {aiHintError ? (
+                    <p
+                      className="k-ai-status is-error"
+                      id="dishAiStatus"
+                      title={aiStatus.error ?? undefined}
+                      data-testid="dish-ai-status"
+                    >
+                      {aiHint}
+                    </p>
+                  ) : null}
                   {aiStatus.error ? (
                     <button
                       className="k-text-btn"
@@ -983,7 +968,7 @@ export function DishSheet({
 
               <div className="k-field">
                 <label className="k-label" htmlFor="dishDescription">
-                  简介 <small>可选，最多 {MAX_DESCRIPTION} 字；AI 可生成</small>
+                  简介
                 </label>
                 <textarea
                   className="k-textarea"
@@ -1000,21 +985,14 @@ export function DishSheet({
 
               <div className="k-field">
                 <span className="k-label" id="dishIngredientsLabel">
-                  配料{' '}
-                  <small>
-                    最多 {MAX_INGREDIENTS} 项；名称必填，用量可选
-                  </small>
+                  配料
                 </span>
                 <div
                   className="k-ingredient-rows"
                   role="group"
                   aria-labelledby="dishIngredientsLabel"
                 >
-                  {ingredients.length === 0 ? (
-                    <p className="k-hint">
-                      还没有配料，点下方「添加配料」或使用 AI 生成。
-                    </p>
-                  ) : (
+                  {ingredients.length === 0 ? null : (
                     ingredients.map((item, index) => (
                       <div className="k-ingredient-row" key={index}>
                         <input
@@ -1075,7 +1053,7 @@ export function DishSheet({
 
               <div className="k-field k-calories-field">
                 <label className="k-label" htmlFor="dishCalories">
-                  热量 <small>千卡/份，整数或留空</small>
+                  热量
                 </label>
                 <div className="k-input-affix">
                   <input
@@ -1094,9 +1072,6 @@ export function DishSheet({
                   />
                   <span>千卡/份</span>
                 </div>
-                <p className="k-hint">
-                  未知热量请留空，不要用 0 冒充；AI 估算仅供参考。
-                </p>
               </div>
 
             </div>

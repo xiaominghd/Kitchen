@@ -1446,6 +1446,7 @@ test('PushPlus：新单/加菜/接单/开做/开饭/两端取消的通知点与�
   assert.equal(pushRequests[0].body.token, 'test-customer-token');
   assert.equal(pushRequests[0].body.title, `🍽️ 开饭啦！订单 #${order.number}`);
   assert.ok(String(pushRequests[0].body.content).includes('http://canteen.test/'));
+  assert.ok(String(pushRequests[0].body.content).includes('打开 HelloKitchen'));
 
   await clearPushRequests();
   response = await api('POST', '/api/orders', {

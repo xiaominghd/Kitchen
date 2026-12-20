@@ -314,9 +314,6 @@ export function AccessPanel({
         <div className="access-intro">
           <div>
             <h2>访问码</h2>
-            <p>
-              一个地方可以发多个长期码，也可以随时派临时码。长期码一直有效，临时码到期自动失效；撤销后立刻不能用。
-            </p>
           </div>
           <button
             className="k-btn k-btn-quiet k-btn-sm"
@@ -340,7 +337,6 @@ export function AccessPanel({
         <section className="access-settings" aria-labelledby="accessSettingsTitle">
           <div>
             <h3 id="accessSettingsTitle">临时码默认时长</h3>
-            <p>创建临时码时默认用这个时长，也可以在创建时单独改。</p>
           </div>
           <form className="access-settings-form" onSubmit={handleSaveHours}>
             <label className="access-inline-field">
@@ -369,7 +365,6 @@ export function AccessPanel({
           <div className="access-block-head">
             <div>
               <h3 id="accessTablesTitle">点餐的地方</h3>
-              <p>每个地方可以有自己的长期码和临时码，订单也按地方分开管理。</p>
             </div>
           </div>
 

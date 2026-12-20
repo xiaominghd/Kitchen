@@ -67,7 +67,6 @@ export function ActiveOrderCard({
       </div>
 
       <h2 className="order-headline">{tracker.title}</h2>
-      <p className="order-sub">{tracker.sub}</p>
 
       <div
         className="order-progress"

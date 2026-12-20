@@ -68,7 +68,7 @@ export default function HistoryPage({ identity }: HistoryPageProps) {
   const bootRef = useRef(0);
 
   useEffect(() => {
-    document.title = '点过的菜 · 小两口食堂';
+    document.title = '点过的菜 · HelloKitchen';
     const timer = window.setInterval(() => setNow(new Date()), 60_000);
     return () => window.clearInterval(timer);
   }, []);
@@ -168,7 +168,7 @@ export default function HistoryPage({ identity }: HistoryPageProps) {
 
     if (missing.length > 0 || existingCount > 0) {
       const parts: string[] = [];
-      if (existingCount > 0) parts.push('购物车里的菜会被换成这一单的菜');
+      if (existingCount > 0) parts.push('已选的菜会被换成这一单的菜');
       if (missing.length > 0) {
         parts.push(`有 ${missing.length} 道菜已经不在菜单里了（${missing
           .slice(0, 3)
@@ -177,7 +177,7 @@ export default function HistoryPage({ identity }: HistoryPageProps) {
       setConfirm({
         title: '照旧来一份？',
         text: `${parts.join('；')}。`,
-        okText: '放进购物车',
+        okText: '就用这一单',
         cancelText: '再想想',
         fallbackFocusSelector: '#historyTitle',
         onOk: apply
@@ -239,7 +239,7 @@ export default function HistoryPage({ identity }: HistoryPageProps) {
               <BrandMark />
             </span>
             <span>
-              <strong>{identity.tableName}</strong>
+              <strong>HelloKitchen</strong>
               <small>点过的菜</small>
             </span>
           </Link>
@@ -258,10 +258,9 @@ export default function HistoryPage({ identity }: HistoryPageProps) {
               <h1 id="historyTitle" tabIndex={-1}>
                 点过的菜
               </h1>
-              <p className="history-lead">
-                想再吃一遍哪一顿，点“照旧来一份”就行。
-                {connection === 'offline' ? '（连接断开了，正在自动重连）' : ''}
-              </p>
+              {connection === 'offline' ? (
+                <p className="history-lead">连接断开了，正在自动重连</p>
+              ) : null}
             </div>
             <Link className="history-home-btn" to="/">
               去点餐

@@ -44,11 +44,11 @@ function useDocumentTitle(pendingCount: number, activeCount: number): void {
 
   useEffect(() => {
     if (pendingCount > 0) {
-      document.title = `厨房 · ${pendingCount} 单待接单 · 小两口食堂`;
+      document.title = `厨房 · ${pendingCount} 单待接单 · HelloKitchen`;
     } else if (activeCount > 0) {
-      document.title = `厨房 · ${activeCount} 单进行中 · 小两口食堂`;
+      document.title = `厨房 · ${activeCount} 单进行中 · HelloKitchen`;
     } else {
-      document.title = '后厨操作台 · 小两口食堂';
+      document.title = '后厨操作台 · HelloKitchen';
     }
   }, [activeCount, pendingCount]);
 }
@@ -509,14 +509,14 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
           <Link
             className="k-brand"
             to="/kitchen"
-            aria-label="小两口食堂 后厨操作台"
+            aria-label="HelloKitchen 后厨操作台"
             data-testid="brand-home"
           >
             <span className="k-brand-mark" aria-hidden="true">
               <BrandMark />
             </span>
             <span className="k-brand-copy">
-              <strong>小两口食堂</strong>
+              <strong>HelloKitchen</strong>
               <small>后厨操作台</small>
             </span>
           </Link>
@@ -649,7 +649,7 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
       </nav>
 
       <main id="main" className="k-main">
-        <h1 className="k-sr-only">小两口食堂后厨操作台</h1>
+        <h1 className="k-sr-only">HelloKitchen后厨操作台</h1>
 
         {showReconnectBanner ? (
           <div
@@ -753,7 +753,7 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
       </main>
 
       <footer className="k-footer">
-        <span>小两口食堂 · 后厨操作台</span>
+        <span>HelloKitchen · 后厨操作台</span>
         <span className="k-footer-dot" aria-hidden="true">
           ·
         </span>

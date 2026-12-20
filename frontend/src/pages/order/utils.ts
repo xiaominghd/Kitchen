@@ -79,7 +79,7 @@ const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '�
 const COLOR_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 const DEFAULT_COLORS: [string, string] = ['#FFE4D5', '#F4A983'];
 
-export const BASE_TITLE = '小两口食堂 · 今天想吃点什么';
+export const BASE_TITLE = 'HelloKitchen · 今天想吃点什么';
 
 /* -------------------------------------------------------------------------- */
 /* 基础类型守卫                                                                */

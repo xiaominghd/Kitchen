@@ -95,11 +95,6 @@ export default function CartSheet({
         <header className="sheet-head">
           <div>
             <h2 id="sheetTitle">{mode === 'add' ? '再加几道' : '确认这一单'}</h2>
-            <p>
-              {mode === 'add'
-                ? '加菜会直接并进现在这一单，不用重新下单。'
-                : '选好了就发送，大厨马上就能收到。'}
-            </p>
           </div>
           <button
             className="icon-btn"
@@ -114,15 +109,6 @@ export default function CartSheet({
         </header>
 
         <div className="sheet-body">
-          {mode === 'add' && activeOrder ? (
-            <div className="sheet-notice">
-              <Icon name="info" />
-              <span>
-                加到订单 #{activeOrder.number}，原来的备注和开饭时间不变。
-              </span>
-            </div>
-          ) : null}
-
           {aiPick ? (
             <div className="sheet-ai-pick" data-testid="cart-ai-pick">
               <div className="sheet-ai-pick-head">
@@ -142,7 +128,6 @@ export default function CartSheet({
                   ))}
                 </ul>
               ) : null}
-              <p>推荐已放进购物车，可以继续加减份数再下单。</p>
             </div>
           ) : null}
 
@@ -156,7 +141,7 @@ export default function CartSheet({
                 onClick={onClear}
                 data-testid="cart-clear-button"
               >
-                清空购物车
+                清空已选
               </button>
             ) : null}
           </div>
@@ -250,7 +235,7 @@ export default function CartSheet({
 
               <div className="sheet-field">
                 <label className="field-label" htmlFor="sheetNote">
-                  给大厨的话 <small>可选</small>
+                  给大厨的话
                 </label>
                 <textarea
                   className="note-input"

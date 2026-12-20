@@ -61,7 +61,7 @@ export default function EntryPage({ onEntered }: EntryPageProps) {
   }, []);
 
   useEffect(() => {
-    document.title = '点餐入口 · 小两口食堂';
+    document.title = '点餐入口 · HelloKitchen';
   }, []);
 
   const selected = useMemo(
@@ -124,15 +124,12 @@ export default function EntryPage({ onEntered }: EntryPageProps) {
             <BrandMark />
           </span>
           <div>
-            <strong>小两口食堂</strong>
+            <strong>HelloKitchen</strong>
             <span>点菜的地方</span>
           </div>
         </div>
 
         <h1>今天在哪一桌吃？</h1>
-        <p className="entry-lead">
-          选好地方，输入别人给你的访问码就能点菜。长期码可以一直用，临时码到时间就失效。
-        </p>
 
         {loadingTables ? (
           <p className="entry-status" role="status">
@@ -225,7 +222,6 @@ export default function EntryPage({ onEntered }: EntryPageProps) {
 
         <div className="entry-footer">
           <Link to="/kitchen">我是后厨，去管理端</Link>
-          <span>长期码和临时码都在后厨发放</span>
         </div>
       </div>
     </div>

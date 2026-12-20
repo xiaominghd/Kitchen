@@ -251,7 +251,7 @@ export class Notifier {
       '',
       '趁热吃，辛苦啦。',
       '',
-      `[打开小两口食堂](${this.appLink('/')})`
+      `[打开 HelloKitchen](${this.appLink('/')})`
     ].join('\n');
 
     this.enqueue('customer', `🍽️ 开饭啦！订单 #${order.number}`, content);

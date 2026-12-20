@@ -1,4 +1,4 @@
-# 小两口食堂 v4 后端
+# HelloKitchen v4 后端
 
 Node.js 20 + TypeScript + Express 5 + PostgreSQL（`pg`）后端。旧的根目录 `server.js`、`menu-store.js`、`notify.js`、`public/`、`data/`、`config/` 保持不动；本目录是新的 API 服务。
 

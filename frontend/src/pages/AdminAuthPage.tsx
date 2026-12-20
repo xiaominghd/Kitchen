@@ -18,7 +18,7 @@ export default function AdminAuthPage({ mode, onDone }: AdminAuthPageProps) {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    document.title = `${mode === 'setup' ? '设置管理密码' : '登录后厨'} · 小两口食堂`;
+    document.title = `${mode === 'setup' ? '设置管理密码' : '登录后厨'} · HelloKitchen`;
   }, [mode]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -60,17 +60,12 @@ export default function AdminAuthPage({ mode, onDone }: AdminAuthPageProps) {
             <BrandMark />
           </span>
           <div>
-            <strong>小两口食堂</strong>
+            <strong>HelloKitchen</strong>
             <span>后厨管理</span>
           </div>
         </div>
 
         <h1>{mode === 'setup' ? '先设一个管理密码' : '登录后厨'}</h1>
-        <p className="entry-lead">
-          {mode === 'setup'
-            ? '用这个密码进入接单和菜单管理。设好之后，只有知道密码的人能进后厨。'
-            : '输入管理密码，接单、改菜单、发放访问码都在里面。'}
-        </p>
 
         <form className="entry-form" onSubmit={handleSubmit}>
           <label className="entry-label" htmlFor="adminPassword">
@@ -105,7 +100,6 @@ export default function AdminAuthPage({ mode, onDone }: AdminAuthPageProps) {
                   setError('');
                 }}
               />
-              <p className="entry-hint">至少 6 个字符。忘了的话只能在后厨服务器上重置。</p>
             </>
           ) : null}
 
@@ -132,7 +126,6 @@ export default function AdminAuthPage({ mode, onDone }: AdminAuthPageProps) {
 
         <div className="entry-footer">
           <Link to="/">回到点餐入口</Link>
-          <span>{mode === 'setup' ? '这台设备第一次使用' : '只有后厨需要密码'}</span>
         </div>
       </div>
     </div>

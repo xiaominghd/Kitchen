@@ -142,12 +142,8 @@ export default function InviteSheet({ onClose }: InviteSheetProps) {
           </button>
         </header>
 
-        <p className="invite-lead">
-          临时码默认 {defaultHours} 小时，也可以现在改；发出去以后到期自动失效。
-        </p>
-
         <form className="invite-form" onSubmit={handleCreate}>
-          <label htmlFor="inviteLabel">备注（可不填）</label>
+          <label htmlFor="inviteLabel">备注</label>
           <input
             id="inviteLabel"
             type="text"

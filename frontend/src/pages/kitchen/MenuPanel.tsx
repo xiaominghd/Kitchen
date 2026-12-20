@@ -85,7 +85,7 @@ export function MenuPanel({
   const filtering = filter !== MENU_CATEGORY_ALL || search.trim() !== '';
   let dishSummary: string;
   if (menu.dishes.length === 0) {
-    dishSummary = '菜单里还没有菜品，点右上角「新增菜品」加第一道菜。';
+    dishSummary = '0 道菜';
   } else if (filtering) {
     dishSummary = `找到 ${filteredDishes.length} 道菜（共 ${menu.dishes.length} 道）。`;
   } else {
@@ -222,7 +222,6 @@ export function MenuPanel({
         <div className="k-menu-intro">
           <div>
             <h2>菜单管理</h2>
-            <p>改动会立即同步到点餐页，不用重启服务。</p>
           </div>
           <button
             className="k-btn k-btn-primary"
@@ -240,7 +239,6 @@ export function MenuPanel({
           <div className="k-block-head">
             <div>
               <h2 id="categoryTitle">分类</h2>
-              <p>还有菜品的分类，或最后一个分类，都不能删除。</p>
             </div>
             <button
               className="k-btn k-btn-ghost k-btn-sm"
@@ -258,7 +256,6 @@ export function MenuPanel({
             {menu.categories.length === 0 ? (
               <div className="k-empty k-empty--slim">
                 <h3>还没有分类</h3>
-                <p>先新增一个分类，再把菜品放进去。</p>
               </div>
             ) : (
               menu.categories.map((category) => {
@@ -382,7 +379,6 @@ export function MenuPanel({
                   🍽️
                 </span>
                 <h3>菜单还是空的</h3>
-                <p>点「新增菜品」加第一道菜，点餐页马上就能看到。</p>
               </div>
             ) : filteredDishes.length === 0 ? (
               <div className="k-empty">
@@ -390,7 +386,6 @@ export function MenuPanel({
                   🔎
                 </span>
                 <h3>没有找到匹配的菜品</h3>
-                <p>换个关键词，或者清空当前筛选。</p>
                 <button
                   className="k-btn k-btn-ghost k-btn-sm"
                   type="button"

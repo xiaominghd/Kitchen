@@ -300,7 +300,7 @@ function userPrompt(input: AiDishInput): string {
 
 function recommendSystemPrompt(): string {
   return [
-    '你是小两口食堂的点餐助手，只能从用户给出的“今日菜单”里挑选菜品。',
+    '你是 HelloKitchen 的点餐助手，只能从用户给出的“今日菜单”里挑选菜品。',
     '根据用户的要求（低卡、清淡、口味、人数、时间等），从菜单中推荐 1 到 4 道菜。',
     '只输出一个 JSON 对象，不要输出 Markdown 代码块、解释或任何额外文字。',
     'JSON 结构必须严格为：',

@@ -254,22 +254,17 @@ export default function AiPickSheet({
               <div
                 className="ai-replace-confirm"
                 role="group"
-                aria-label="是否替换购物车"
+                aria-label="是否替换已选的菜"
                 data-testid="ai-replace-confirm"
               >
-                <strong>要替换购物车吗？</strong>
+                <strong>要替换已选的菜吗？</strong>
                 <p>
-                  购物车已有 {cartDishNames.length} 道菜
+                  已经选了 {cartDishNames.length} 道菜
                   {cartItemsCount > 0 ? `（共 ${cartItemsCount} 份）` : ''}
-                  ：{cartDishNames.join('、')}。替换后会换成上面的 AI 推荐，
-                  已经提交的订单不受影响。
+                  ：{cartDishNames.join('、')}。
                 </p>
               </div>
-            ) : (
-              <p className="ai-result-empty-cart" data-testid="ai-result-empty-cart">
-                购物车现在是空的，确认后才会把这些菜放进去。
-              </p>
-            )}
+            ) : null}
 
             <div className="ai-result-actions">
               <button
@@ -278,7 +273,7 @@ export default function AiPickSheet({
                 onClick={hasCart ? onClose : resetToForm}
                 data-testid="ai-result-secondary"
               >
-                {hasCart ? '保留原购物车' : '重新选'}
+                {hasCart ? '保留原来的菜' : '重新选'}
               </button>
               <button
                 className="btn btn-primary"
@@ -287,16 +282,12 @@ export default function AiPickSheet({
                 onClick={handleApply}
                 data-testid="ai-apply-button"
               >
-                {hasCart ? '替换购物车并去下单' : '加入购物车并去下单'}
+                {hasCart ? '替换已选并去下单' : '就用这些去下单'}
               </button>
             </div>
           </div>
         ) : (
           <>
-            <p className="ai-pick-lead">
-              说出你的要求，AI 会先给出推荐；你看过结果后，再决定要不要替换购物车。
-            </p>
-
             <form className="ai-pick-form" onSubmit={handleSubmit}>
               <label className="ai-pick-label" htmlFor="aiPickInput">
                 你的要求
@@ -365,11 +356,6 @@ export default function AiPickSheet({
           </>
         )}
 
-        <p className="ai-pick-note">
-          {result
-            ? '你确认后才会把推荐放进购物车并打开下单页面；AI 只推荐当前菜单里的菜。'
-            : 'AI 只会从当前菜单里推荐，不会编造菜品；推荐结果会先显示在这里，不会自动放进购物车。'}
-        </p>
       </div>
     </div>
   );

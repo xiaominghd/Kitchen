@@ -1,4 +1,4 @@
-/* 小两口食堂 · /test 展示页交互
+/* HelloKitchen · /test 展示页交互
  * 纯前端内存演示：不请求接口，不读写 localStorage，刷新即重置。
  */
 (function () {
@@ -149,7 +149,7 @@
       + '<header class="d-header">'
       + '  <div class="d-brand">'
       + '    <span class="d-brand-mark">' + LOGO + '</span>'
-      + '    <span class="d-brand-copy"><strong>小两口食堂</strong><small>点餐页</small></span>'
+      + '    <span class="d-brand-copy"><strong>HelloKitchen</strong><small>点餐页</small></span>'
       + '  </div>'
       + '  <span class="d-live"><i></i>实时同步</span>'
       + '</header>';
@@ -160,7 +160,7 @@
       + '<header class="dk-header">'
       + '  <div class="dk-brand">'
       + '    <span class="dk-brand-mark">' + LOGO + '</span>'
-      + '    <span class="dk-brand-copy"><strong>小两口食堂</strong><small>接单页</small></span>'
+      + '    <span class="dk-brand-copy"><strong>HelloKitchen</strong><small>接单页</small></span>'
       + '  </div>'
       + '  <span class="dk-live"><i></i>实时同步</span>'
       + '</header>';

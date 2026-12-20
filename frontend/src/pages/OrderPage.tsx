@@ -739,7 +739,7 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
       if (!result.changed) return;
       if (result.removedFromCart > 0) {
         pushToast(
-          `菜单更新了，购物车里有 ${result.removedFromCart} 道菜被拿掉了。`,
+          `菜单更新了，已选里有 ${result.removedFromCart} 道菜被拿掉了。`,
           'info',
           4500
         );
@@ -950,7 +950,7 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
     openCartOnBootRef.current = false;
     if (cartItemsCount > 0) {
       setSheetOpen(true);
-      pushToast('上次点的菜已经放进购物车，看看要不要调整。', 'info');
+      pushToast('上次点的菜已经放进来了，看看要不要调整。', 'info');
     }
     const url = new URL(window.location.href);
     url.searchParams.delete('cart');
@@ -1030,9 +1030,9 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
     const active = getActiveOrder(orders);
     let title = BASE_TITLE;
     if (active) {
-      if (active.status === 'pending') title = '等待接单 · 小两口食堂';
-      else if (active.status === 'accepted') title = '大厨已接单 · 小两口食堂';
-      else if (active.status === 'cooking') title = '正在烹饪 · 小两口食堂';
+      if (active.status === 'pending') title = '等待接单 · HelloKitchen';
+      else if (active.status === 'accepted') title = '大厨已接单 · HelloKitchen';
+      else if (active.status === 'cooking') title = '正在烹饪 · HelloKitchen';
     }
     document.title = title;
   }, [orders]);
@@ -1127,12 +1127,12 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
     const active = getActiveOrder(ordersRef.current);
     if (active) {
       pushToast(
-        `已加入购物车，确认后会并进订单 #${active.number}。`,
+        `已选好，确认后会并进订单 #${active.number}。`,
         'heart'
       );
     } else {
       pushToast(
-        `已加入购物车：${selectedDish.name} ×${result.added}。`,
+        `已选好：${selectedDish.name} ×${result.added}。`,
         'success'
       );
     }
@@ -1172,7 +1172,7 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
   const handleSheetClear = () => {
     if (submittingRef.current) return;
     commitCart({});
-    pushToast('购物车已经清空。', 'info');
+    pushToast('已选的菜已经清空。', 'info');
   };
 
   const handleNoteChange = (value: string) => {
@@ -1282,8 +1282,8 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
     );
     pushToast(
       skipped > 0
-        ? `AI 选好了菜，有 ${skipped} 道菜这次没加进购物车。`
-        : `AI 选好了 ${picked.length} 道菜，已经放进购物车。`,
+        ? `AI 选好了菜，有 ${skipped} 道菜这次没加进来。`
+        : `AI 选好了 ${picked.length} 道菜，已经加进来了。`,
       'heart',
       4200
     );
@@ -1329,9 +1329,9 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
 
     let message: string;
     if (resolvedOrder?.status === 'done') {
-      message = '这一单已经开饭啦，购物车已清空。';
+      message = '这一单已经开饭啦，已选的菜已经清空。';
     } else if (resolvedOrder?.status === 'cancelled') {
-      message = '这一单已经取消啦，购物车已清空。';
+      message = '这一单已经取消啦，已选的菜已经清空。';
     } else {
       message =
         mode === 'add'
@@ -1576,7 +1576,7 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
                 <BrandMark />
               </span>
               <span className="brand-copy">
-                <strong>小两口食堂</strong>
+                <strong>HelloKitchen</strong>
                 <small>
                   {identity.tableName} · {identity.role === 'member' ? '长期码' : '临时码'}
                 </small>
@@ -1680,11 +1680,6 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
                   <h1 id="greetingTitle">
                     <span id="greetingWhen">{timeWord(now)}</span>，想吃点什么？
                   </h1>
-                  <p className="greeting-text">
-                    {identity.role === 'guest'
-                      ? '访问码还有效，挑想吃的就行。'
-                      : '点好菜，厨房就开始做。'}
-                  </p>
                 </div>
               </section>
 
@@ -1890,7 +1885,6 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
                         )}
                       </div>
                       <h3>{emptyInfo.title}</h3>
-                      <p>{emptyInfo.text}</p>
                       {emptyInfo.buttons.length > 0 ? (
                         <div className="empty-actions">
                           {emptyInfo.buttons.map((button) => (
@@ -1920,7 +1914,7 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
 
         <footer className="site-footer">
           <div className="footer-inner">
-            <span className="footer-brand">小两口食堂</span>
+            <span className="footer-brand">HelloKitchen</span>
             <Link
               className="chef-link"
               to="/kitchen"
@@ -1936,7 +1930,7 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
             <div className="cart-bar-inner">
               <div className="cart-bar-copy">
                 <span className="cart-bar-kicker">
-                  {activeOrder ? `加菜 · #${activeOrder.number}` : '购物车'}
+                  {activeOrder ? `加菜 · #${activeOrder.number}` : '已选'}
                 </span>
                 <strong>共 {cartItemsCount} 份</strong>
                 <span className="cart-bar-sub">

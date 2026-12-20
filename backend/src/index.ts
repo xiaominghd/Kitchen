@@ -82,7 +82,7 @@ async function main(): Promise<void> {
   server.on('listening', () => {
     notify.logStatus();
     const aiStatus = ai.getStatus();
-    logger.info(`[启动] 小两口食堂 API 已启动：http://localhost:${config.port}`);
+    logger.info(`[启动] HelloKitchen API 已启动：http://localhost:${config.port}`);
     logger.info(`[AI] ${aiStatus.enabled && aiStatus.configured ? '已启用' : '未启用或未配置'}，模型 ${aiStatus.model}`);
   });
 

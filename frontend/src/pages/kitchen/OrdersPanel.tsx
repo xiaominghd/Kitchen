@@ -296,9 +296,6 @@ export function OrdersPanel({
                 </span>
                 <div className="k-idle-copy">
                   <h3 className="k-idle-title">厨房暂时待命</h3>
-                  <p className="k-idle-text">
-                    有人提交订单，小票就会出现在这里。趁现在去整理一下菜单。
-                  </p>
                 </div>
                 <button
                   className="k-btn k-btn-ghost k-btn-sm"

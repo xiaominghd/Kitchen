@@ -127,11 +127,6 @@ export function CategorySheet({ category, onClose, onSaved, onSyncMenu }: Catego
         <div className="k-sheet-head">
           <div>
             <h2 id="sheetTitle">{isEdit ? '编辑分类' : '新增分类'}</h2>
-            <p>
-              {isEdit
-                ? '改名或换表情后，点餐页的分类筛选会同步更新。'
-                : '新分类会出现在点餐页的分类筛选里。'}
-            </p>
           </div>
           <button
             className="k-sheet-close"
@@ -157,7 +152,7 @@ export function CategorySheet({ category, onClose, onSaved, onSyncMenu }: Catego
           <div className="k-sheet-body">
             <div className="k-field">
               <label className="k-label" htmlFor="categoryName">
-                分类名称 <small>必填，最多 {MAX_CATEGORY_NAME} 字</small>
+                分类名称
               </label>
               <input
                 className="k-input"
@@ -177,7 +172,7 @@ export function CategorySheet({ category, onClose, onSaved, onSyncMenu }: Catego
 
             <div className="k-field">
               <label className="k-label" htmlFor="categoryEmoji">
-                分类表情 <small>可选</small>
+                分类表情
               </label>
               <input
                 className="k-input"
@@ -210,10 +205,6 @@ export function CategorySheet({ category, onClose, onSaved, onSyncMenu }: Catego
                 ))}
               </div>
             </div>
-
-            <p className="k-hint">
-              分类 id 由系统生成，不能修改；改名不会影响已经归类到这里的菜品。
-            </p>
 
             {error ? (
               <div
