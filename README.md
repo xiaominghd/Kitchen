@@ -5,6 +5,8 @@
 
 HelloKitchen 已经从“单体 Node + JSON 文件”重构成了前后端分离、有数据库、可容器化部署的系统。点餐页和接单/后厨页仍是两个独立页面；现有订单、菜单、PushPlus、`/test` 展示页全部保留，并加入了菜品图片、简介、配料、热量和 DeepSeek AI 生成。
 
+> **应用名与餐桌名**：应用名已改为 **HelloKitchen**；当前默认点餐地方（餐桌）仍叫 **“小两口食堂”**。这是地点名，不是应用名，本次没有迁移或重命名现有数据；需要时可以在后厨的“访问码”页改名。
+
 ## 在线访问
 
 | 页面 | 地址 | 用途 |
@@ -101,6 +103,7 @@ docker compose exec -T api node dist/scripts/migrate-legacy.js
 - **v4.2.0 上线验证（2026-12-20 09:29）**：生产菜单响应不再包含 `steps`；点餐详情显示“简介”且没有“制作方法”；后厨菜品表单只有“简介、配料与热量”；真实 DeepSeek 生成返回简介/配料/热量并在表单中填入新简介（未保存）；浏览器控制台错误 0。
 - **v4.3.0 上线验证（2026-12-20 11:45）**：首次接入点餐端 AI 推荐；生产浏览器验证真实 DeepSeek 返回 3 个菜单菜品。
 - **v4.3.1 上线验证（2026-12-20 11:58）**：AI 推荐结果先显示在弹层，确认前不会打开下单页；已选为空时点击确认后打开确认页并有 3 道菜；已有菜时先显示“要替换已选的菜吗？”和原已选内容，点击替换后确认页打开并有 4 道推荐菜；未提交测试订单，数据保持 5 分类/18 菜品/1 订单；本地 390px 无横向溢出，生产浏览器控制台错误 0。
+- **v4.4.0 上线验证（2026-12-20 12:14）**：入口、点餐、点过的菜、登录后厨、后厨首页页签/品牌均为 `HelloKitchen`；页面不再出现“购物车”，统一为“已选”；点餐引导、AI 弹层说明、表单小字、后厨面板说明等已清理；真实 AI 推荐结果先显示，按钮为“保留原来的菜 / 替换已选并去下单”；未提交测试订单，数据保持 5 分类/18 菜品/1 订单；浏览器控制台错误 0。
 - **多智能体 QA（2026-12-19）**：4 个独立智能体覆盖浏览器、API/DB、前端无障碍与生产审计；修复 2 个 P1、应用层 P2 与多项 P3 后发布 v4.0.1。问题、修复、验证证据和遗留风险见 [QA 修复报告](<docs/v4-qa-report-20261219.md>)。
 - 后端测试命令和数据库环境变量见 [backend/README.md](<backend/README.md>)。
 
@@ -112,7 +115,7 @@ docker compose exec -T api node dist/scripts/migrate-legacy.js
 | 部署目录 | `/opt/xiaoliangkou-v4` |
 | Compose 项目 | `xiaoliangkou-v4` |
 | 公网入口 | `http://39.96.217.54:8787`（TCP 8787） |
-| 镜像 | `xiaoliangkou-api:v4.3.1`、`xiaoliangkou-web:v4.3.1`（旧 `v4.3.0`、`v4.2.0`、`v4.1.0`、`v4.0.0` 保留用于回滚） |
+| 镜像 | `xiaoliangkou-api:v4.4.0`、`xiaoliangkou-web:v4.4.0`（旧 `v4.3.1`、`v4.3.0`、`v4.2.0`、`v4.1.0`、`v4.0.0` 保留用于回滚） |
 | 访问控制 | 后厨管理密码已设置；默认地方“小两口食堂”已有 1 个长期码（不写入仓库）；点餐需要访问码 |
 | 数据库 | PostgreSQL 16（volume `xiaoliangkou-v4_pgdata`） |
 | 图片 | volume `xiaoliangkou-v4_uploads` |
@@ -125,6 +128,7 @@ docker compose exec -T api node dist/scripts/migrate-legacy.js
 | v4.2.0 上线前备份 | `/opt/legacy-backups/xiaoliangkou-v4-{db,uploads,config,source}-20261220-092613.*`（数据库/图片/配置/源码） |
 | v4.3.0 上线前备份 | `/opt/legacy-backups/xiaoliangkou-v4-{db,uploads,config,source}-20261220-114319.*`（数据库/图片/配置/源码） |
 | v4.3.1 上线前备份 | `/opt/legacy-backups/xiaoliangkou-v4-{db,uploads,config,source}-20261220-115614.*`（数据库/图片/配置/源码） |
+| v4.4.0 上线前备份 | `/opt/legacy-backups/xiaoliangkou-v4-{db,uploads,config,source}-20261220-121147.*`（数据库/图片/配置/源码） |
 
 常用命令：
 
@@ -217,6 +221,7 @@ docs/
   v4-access-codes-and-history.md 访问码/点餐的地方/历史子页设计与验证
   v4.2-dish-intro.md           v4.2.0 移除制作方法、AI 生成简介的变更与验证
   v4.3-ai-pick.md              v4.3.x 点餐端 AI 帮我选：结果确认、替换已选与下单流程
+  v4.4-hellokitchen-brand.md   v4.4.0 HelloKitchen 更名与界面解释文案清理
   v4-deployment-runbook.md     ECS 部署、备份、回滚、ICP 说明
 data/                          旧 v2 JSON 数据快照（保留，新系统运行期不再使用）
 public/                        v2 页面文件（历史归档）
@@ -238,6 +243,7 @@ server.js / menu-store.js / notify.js   v2 旧代码（历史归档，不参与 
 
 ## 相关文档
 
+- [v4.4.0：HelloKitchen 品牌与界面清理](<docs/v4.4-hellokitchen-brand.md>)
 - [v4.3.x：点餐端 AI 帮我选](<docs/v4.3-ai-pick.md>)
 - [v4.2.0：移除制作方法，AI 改生成简介](<docs/v4.2-dish-intro.md>)
 - [访问码、点餐的地方与历史子页](<docs/v4-access-codes-and-history.md>)
