@@ -137,12 +137,12 @@ npm run android    # 本机 Android SDK 构建，或使用 EAS
 | 部署目录 | `/opt/xiaoliangkou-v4` |
 | Compose 项目 | `xiaoliangkou-v4` |
 | 公网入口 | `http://39.96.217.54:8787`（TCP 8787） |
-| 镜像 | `xiaoliangkou-api:v4.7.1`、`xiaoliangkou-web:v4.7.1`（旧 `v4.7.0`、`v4.6.0`、`v4.5.0`、`v4.4.0`、`v4.3.1`、`v4.3.0`、`v4.2.0`、`v4.1.0`、`v4.0.0` 保留用于回滚） |
+| 镜像 | `xiaoliangkou-api:v4.7.2`、`xiaoliangkou-web:v4.7.2`（旧 `v4.7.1`、`v4.7.0`、`v4.6.0`、`v4.5.0`、`v4.4.0`、`v4.3.1`、`v4.3.0`、`v4.2.0`、`v4.1.0`、`v4.0.0` 保留用于回滚） |
 | 访问控制 | 后厨管理密码已设置；默认地方“小两口食堂”已有 1 个长期码（不写入仓库）；点餐需要访问码 |
 | 数据库 | PostgreSQL 16（volume `xiaoliangkou-v4_pgdata`） |
 | 图片 | volume `xiaoliangkou-v4_uploads` |
 | 配置 | `/opt/xiaoliangkou-v4/config/{notify,ai}.json`（容器内以 UID 1000 只读挂载） |
-| 迁移数据 | schema v3；当前分类 4（下饭菜、清爽小炒、汤羹、主食甜品）、菜品 14、订单 2（#1006、#1007，均已开饭）；下一个订单号 1008；#1007 已填订单名称和 5 星评分，无文字和照片 |
+| 迁移数据 | schema v3；当前分类 7（下饭菜、清爽小炒、汤羹、主食、甜品、麻辣干锅、减脂必选）、菜品 14、订单 2（#1006、#1007，均已开饭）；下一个订单号 1008；#1007 已填订单名称和 5 星评分，无文字和照片 |
 | 旧系统 | `/opt/xiaoliangkou-canteen` 与 systemd 服务仍在盘上，但 **已停止并禁用开机自启** |
 | 旧系统备份 | `/opt/legacy-backups/xiaoliangkou-v2-*.tar.gz` |
 | v4 基线备份 | `/opt/legacy-backups/xiaoliangkou-v4-db-20261219-152255.dump`、`xiaoliangkou-v4-uploads-20261219-152255.tar.gz` |
@@ -155,6 +155,7 @@ npm run android    # 本机 Android SDK 构建，或使用 EAS
 | v4.6.0 上线前备份 | `/opt/legacy-backups/xiaoliangkou-v4-{db,uploads,config,source}-20261220-131811.*`（数据库/图片/配置/源码） |
 | v4.7.0 上线前备份 | `/opt/legacy-backups/xiaoliangkou-v4-{db,uploads,config,source}-20261220-151419.*`（数据库/图片/配置/源码） |
 | v4.7.1 上线前备份 | `/opt/legacy-backups/xiaoliangkou-v4-{db,uploads,config,source}-20261221-163939.*`（数据库/图片/配置/源码） |
+| v4.7.2 上线前备份 | `/opt/legacy-backups/xiaoliangkou-v4-{db,uploads,config,source}-20261221-165125.*`（数据库/图片/配置/源码） |
 | 分类合并前数据库备份 | `/opt/legacy-backups/xiaoliangkou-v4-db-premerge-20261221-164250.dump` |
 
 常用命令：
@@ -254,6 +255,7 @@ docs/
   v4.6-meal-records.md         v4.6.0 订餐后的图片、评分、文字与 AI 起名
   v4.7-ui-review.md            v4.7.0 多智能体 UI 复核与修复
   v4.7.1-mobile-feedback.md    v4.7.1 安卓壳键盘、已选详情、同步和分类调整
+  v4.7.2-category-hide.md      v4.7.2 恢复分类数据并在前端隐藏分类
   v4-deployment-runbook.md     ECS 部署、备份、回滚、ICP 说明
 data/                          旧 v2 JSON 数据快照（保留，新系统运行期不再使用）
 public/                        v2 页面文件（历史归档）
@@ -277,6 +279,7 @@ server.js / menu-store.js / notify.js   v2 旧代码（历史归档，不参与 
 
 ## 相关文档
 
+- [v4.7.2：分类改为前端隐藏，不合并菜单数据](<docs/v4.7.2-category-hide.md>)
 - [v4.7.1：移动端点餐反馈修复](<docs/v4.7.1-mobile-feedback.md>)
 - [v4.7.0：多智能体 UI 复核与修复](<docs/v4.7-ui-review.md>)
 - [v4.6.0：订餐后的用餐记录](<docs/v4.6-meal-records.md>)

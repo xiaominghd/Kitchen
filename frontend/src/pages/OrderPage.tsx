@@ -355,6 +355,7 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [sseUnsupported, setSseUnsupported] = useState(false);
   const [manualSyncing, setManualSyncing] = useState(false);
+  const [showMoreCategories, setShowMoreCategories] = useState(false);
   const [now, setNow] = useState(() => new Date());
 
   /* ---------------------------------------------------------------------- */
@@ -808,6 +809,21 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
     return counts;
   }, [menu]);
 
+  const categoryGroups = useMemo(() => {
+    const available = (menu?.categories ?? [])
+      .map((category, index) => ({
+        category,
+        index,
+        count: categoryCounts.get(category.id) || 0
+      }))
+      .filter((item) => item.count > 0)
+      .sort((a, b) => b.count - a.count || a.index - b.index);
+    return {
+      primary: available.slice(0, 2).map((item) => item.category),
+      hidden: available.slice(2).map((item) => item.category)
+    };
+  }, [categoryCounts, menu]);
+
   const cartLines = useMemo(
     () => buildCartLines(cart, dishMap),
     [cart, dishMap]
@@ -917,8 +933,13 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
   const menuSummary = !menu
     ? '正在打开菜单…'
     : menu.dishes.length > 0
-      ? `${menu.dishes.length} 道菜 · ${menu.categories.length} 个分类`
-      : `${menu.categories.length} 个分类，菜单还在准备中。`;
+      ? `${menu.dishes.length} 道菜`
+      : '菜单还在准备中。';
+
+  const primaryCategories = categoryGroups.primary;
+  const hiddenCategories = categoryGroups.hidden;
+  const activeHiddenCategory =
+    hiddenCategories.find((category) => category.id === filter.category) ?? null;
 
   const resultParts: string[] = [];
   const trimmedQuery = filter.query.trim();
@@ -1244,6 +1265,7 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
         ? previous
         : { ...previous, category: categoryId }
     );
+    setShowMoreCategories(false);
   };
 
   const handleToggleFavFilter = () => {
@@ -1263,6 +1285,7 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
 
   const handleResetFilters = () => {
     setFilter(EMPTY_FILTER);
+    setShowMoreCategories(false);
   };
 
   const handleOpenAiPick = () => {
@@ -1854,7 +1877,7 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
                             {menu.dishes.length}
                           </span>
                         </button>
-                        {menu.categories.map((category) => {
+                        {primaryCategories.map((category) => {
                           const active = filter.category === category.id;
                           return (
                             <button
@@ -1879,9 +1902,90 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
                             </button>
                           );
                         })}
+                        {hiddenCategories.length > 0 ? (
+                          <button
+                            className={`cat-chip cat-more${
+                              activeHiddenCategory ? ' is-active' : ''
+                            }${showMoreCategories ? ' is-open' : ''}`}
+                            type="button"
+                            aria-expanded={showMoreCategories}
+                            aria-controls="categoryExtra"
+                            onClick={() =>
+                              setShowMoreCategories((open) => !open)
+                            }
+                            data-testid="category-more-button"
+                          >
+                            {activeHiddenCategory ? (
+                              <>
+                                <span
+                                  className="cat-emoji"
+                                  aria-hidden="true"
+                                >
+                                  {activeHiddenCategory.emoji || '🍽️'}
+                                </span>
+                                <span>{activeHiddenCategory.name}</span>
+                                <span className="cat-count">
+                                  {categoryCounts.get(
+                                    activeHiddenCategory.id
+                                  ) || 0}
+                                </span>
+                              </>
+                            ) : (
+                              <span>更多分类</span>
+                            )}
+                            <Icon
+                              name="chevronDown"
+                              className="cat-more-icon"
+                            />
+                          </button>
+                        ) : null}
                       </>
                     ) : null}
                   </div>
+
+                  {showMoreCategories && hiddenCategories.length > 0 ? (
+                    <div
+                      className="category-extra"
+                      id="categoryExtra"
+                      role="group"
+                      aria-label="更多分类"
+                      data-testid="category-extra-panel"
+                    >
+                      {hiddenCategories.map((category) => {
+                        const active = filter.category === category.id;
+                        return (
+                          <button
+                            className={`cat-chip${
+                              active ? ' is-active' : ''
+                            }`}
+                            type="button"
+                            key={category.id}
+                            aria-pressed={active}
+                            onClick={() =>
+                              handleSelectCategory(category.id)
+                            }
+                            data-testid={`category-chip-${category.id}`}
+                          >
+                            <span className="cat-emoji" aria-hidden="true">
+                              {category.emoji || '🍽️'}
+                            </span>
+                            <span>{category.name}</span>
+                            <span className="cat-count">
+                              {categoryCounts.get(category.id) || 0}
+                            </span>
+                          </button>
+                        );
+                      })}
+                      <button
+                        className="category-extra-close"
+                        type="button"
+                        onClick={() => setShowMoreCategories(false)}
+                        data-testid="category-extra-close"
+                      >
+                        收起
+                      </button>
+                    </div>
+                  ) : null}
 
                   {resultParts.length > 0 ? (
                     <div className="result-bar" data-testid="result-bar">

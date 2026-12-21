@@ -53,6 +53,7 @@ const ICONS = {
     </>
   ),
   arrowRight: <path d="M5 12h13M13 6l6 6-6 6" />,
+  chevronDown: <path d="M6 9l6 6 6-6" />,
   search: (
     <>
       <circle cx="10.8" cy="10.8" r="6.3" />
