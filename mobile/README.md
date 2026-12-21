@@ -1,6 +1,6 @@
 # HelloKitchen 安卓壳（Expo）
 
-把现有 HelloKitchen v4.7.8 H5 装进一个安卓 App 壳：页面、SSE 实时更新、Cookie 会话、AI、用餐照片上传都继续走线上 Web，不复制后端。
+把现有 HelloKitchen v4.8.0 H5 装进一个安卓 App 壳：页面、SSE 实时更新、Cookie 会话、AI、用餐照片上传都继续走线上 Web，不复制后端。
 
 当前加载地址：
 
