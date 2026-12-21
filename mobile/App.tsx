@@ -41,6 +41,8 @@ function isInternalUrl(url: string): boolean {
 export default function App() {
   const webViewRef = useRef<ComponentRef<typeof WebView>>(null);
   const stageRef = useRef<Stage>('loading');
+  // 每次重开壳都换启动参数并禁用 WebView 缓存，避免线上 H5 更新后仍显示旧页面。
+  const [startUrl] = useState(() => `${APP_URL}/?launch=${Date.now()}`);
   const [stage, setStage] = useState<Stage>('loading');
   const [canGoBack, setCanGoBack] = useState(false);
 
@@ -91,14 +93,14 @@ export default function App() {
         <KeyboardAvoidingView style={styles.root} behavior="padding">
           <WebView
             ref={webViewRef}
-            source={{ uri: APP_URL }}
+            source={{ uri: startUrl }}
             style={styles.webview}
             originWhitelist={['http://*', 'https://*']}
             javaScriptEnabled
             domStorageEnabled
             sharedCookiesEnabled
             thirdPartyCookiesEnabled
-            cacheEnabled
+            cacheEnabled={false}
             overScrollMode="never"
             showsVerticalScrollIndicator={false}
             setSupportMultipleWindows={false}

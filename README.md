@@ -105,6 +105,7 @@ npm run android    # 本机 Android SDK 构建，或使用 EAS
 
 - 当前加载 `http://39.96.217.54:8787`，`app.json` 里已临时打开 Android 明文流量；切换到 HTTPS 时，把 `extra.appUrl` 改成 HTTPS，并把 `expo-build-properties` 的 `android.usesCleartextTraffic` 改为 `false`。
 - 键盘遮挡用 `KeyboardAvoidingView` 处理（SDK 58 Android 默认 edge-to-edge，系统不会自动缩窗口）；H5 同时设置 `interactive-widget=resizes-content`。
+- 每次重开壳用 `/?launch=<时间戳>` 加载 H5 并禁用 WebView 缓存；生产 Caddy 对静态页面返回 `Cache-Control: no-store`，避免更新后还显示旧页面。
 - Cookie 会话、SSE、AI、用餐照片上传继续由远程 H5 处理；后厨仍用网页。
 - 第一次构建 APK 需要 Android Studio/Android SDK 或 EAS；签名密钥不要提交到 Git。使用说明见 [mobile/README.md](<mobile/README.md>)。
 
@@ -139,7 +140,7 @@ npm run android    # 本机 Android SDK 构建，或使用 EAS
 | 部署目录 | `/opt/xiaoliangkou-v4` |
 | Compose 项目 | `xiaoliangkou-v4` |
 | 公网入口 | `http://39.96.217.54:8787`（TCP 8787） |
-| 镜像 | `xiaoliangkou-api:v4.7.3`、`xiaoliangkou-web:v4.7.3`（旧 `v4.7.2`、`v4.7.1`、`v4.7.0`、`v4.6.0`、`v4.5.0`、`v4.4.0`、`v4.3.1`、`v4.3.0`、`v4.2.0`、`v4.1.0`、`v4.0.0` 保留用于回滚） |
+| 镜像 | `xiaoliangkou-api:v4.7.4`、`xiaoliangkou-web:v4.7.4`（旧 `v4.7.3`、`v4.7.2`、`v4.7.1`、`v4.7.0`、`v4.6.0`、`v4.5.0`、`v4.4.0`、`v4.3.1`、`v4.3.0`、`v4.2.0`、`v4.1.0`、`v4.0.0` 保留用于回滚） |
 | 访问控制 | 后厨管理密码已设置；默认地方“小两口食堂”已有 1 个长期码（不写入仓库）；点餐需要访问码 |
 | 数据库 | PostgreSQL 16（volume `xiaoliangkou-v4_pgdata`） |
 | 图片 | volume `xiaoliangkou-v4_uploads` |
@@ -159,6 +160,7 @@ npm run android    # 本机 Android SDK 构建，或使用 EAS
 | v4.7.1 上线前备份 | `/opt/legacy-backups/xiaoliangkou-v4-{db,uploads,config,source}-20261221-163939.*`（数据库/图片/配置/源码） |
 | v4.7.2 上线前备份 | `/opt/legacy-backups/xiaoliangkou-v4-{db,uploads,config,source}-20261221-165125.*`（数据库/图片/配置/源码） |
 | v4.7.3 上线前备份 | `/opt/legacy-backups/xiaoliangkou-v4-{db,uploads,config,source}-20261221-172322.*`（数据库/图片/配置/源码） |
+| v4.7.4 上线前备份 | `/opt/legacy-backups/xiaoliangkou-v4-{db,uploads,config,source}-20261221-181541.*`（数据库/图片/配置/源码） |
 | 分类合并前数据库备份 | `/opt/legacy-backups/xiaoliangkou-v4-db-premerge-20261221-164250.dump` |
 
 常用命令：
@@ -260,6 +262,7 @@ docs/
   v4.7.1-mobile-feedback.md    v4.7.1 安卓壳键盘、已选详情、同步和分类调整
   v4.7.2-category-hide.md      v4.7.2 恢复分类数据并在前端隐藏分类
   v4.7.3-cart-gestures.md      v4.7.3 已选条/菜品行点击与左滑关闭确认抽屉
+  v4.7.4-cache-fix.md          v4.7.4 修复 Expo Go 旧 H5 缓存
   v4-deployment-runbook.md     ECS 部署、备份、回滚、ICP 说明
 data/                          旧 v2 JSON 数据快照（保留，新系统运行期不再使用）
 public/                        v2 页面文件（历史归档）
@@ -283,6 +286,7 @@ server.js / menu-store.js / notify.js   v2 旧代码（历史归档，不参与 
 
 ## 相关文档
 
+- [v4.7.4：修复 Expo Go 旧 H5 缓存](<docs/v4.7.4-cache-fix.md>)
 - [v4.7.3：已选整条可点、菜品整行可点、左滑推出确认面板](<docs/v4.7.3-cart-gestures.md>)
 - [v4.7.2：分类改为前端隐藏，不合并菜单数据](<docs/v4.7.2-category-hide.md>)
 - [v4.7.1：移动端点餐反馈修复](<docs/v4.7.1-mobile-feedback.md>)

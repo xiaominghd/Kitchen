@@ -1,6 +1,6 @@
 # HelloKitchen 安卓壳（Expo）
 
-把现有 HelloKitchen v4.7.3 H5 装进一个安卓 App 壳：页面、SSE 实时更新、Cookie 会话、AI、用餐照片上传都继续走线上 Web，不复制后端。
+把现有 HelloKitchen v4.7.4 H5 装进一个安卓 App 壳：页面、SSE 实时更新、Cookie 会话、AI、用餐照片上传都继续走线上 Web，不复制后端。
 
 当前加载地址：
 
@@ -72,6 +72,7 @@ APK 的正式签名不要提交进 Git。只给两个人用可以直接安装签
 - 外站链接用系统浏览器打开；
 - 首次打开显示品牌加载页；网络失败显示重试页；
 - 键盘弹出时通过 `KeyboardAvoidingView` 缩小 WebView；SDK 58 的 Android 默认 edge-to-edge，系统不会自动缩窗口，入口访问码和邀请朋友表单都靠这一层避免被键盘遮挡；H5 的 viewport 同时加了 `interactive-widget=resizes-content`；
+- 每次重新加载项目都会用 `/?launch=<时间戳>` 打开 H5，并设置 `cacheEnabled={false}`；生产 Caddy 也会给静态页面返回 `Cache-Control: no-store`，避免线上更新后 WebView 继续显示旧页面；
 - 照片上传走 WebView 的文件选择器（`react-native-webview` 在 Android 上实现了 `onShowFileChooser`）；
 - 登录、厨房、访问码、用餐记录等全部由远程 H5 处理，壳不保存任何业务数据；
 - PushPlus 通知仍然发到微信，没有接入 App 内推送。
