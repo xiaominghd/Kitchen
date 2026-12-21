@@ -52,6 +52,7 @@ const ICONS = {
       <path d="M18.5 15l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2Z" />
     </>
   ),
+  arrowLeft: <path d="M19 12H6M11 6l-6 6 6 6" />,
   arrowRight: <path d="M5 12h13M13 6l6 6-6 6" />,
   chevronDown: <path d="M6 9l6 6 6-6" />,
   search: (

@@ -3753,17 +3753,22 @@
   width: 100%;
   max-width: 920px;
   margin: 0 auto;
-  padding: 22px clamp(16px, 4vw, 32px) 64px;
+  padding: 10px clamp(16px, 4vw, 32px) 64px;
 }
 
 .history-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px 16px;
-  padding-bottom: 18px;
+  margin: 0 calc(-1 * clamp(16px, 4vw, 32px));
+  padding: 12px clamp(16px, 4vw, 32px) 16px;
   border-bottom: 1px solid var(--line);
+  background: var(--cream);
 }
 
 .history-brand {
@@ -3806,18 +3811,39 @@
   font-size: 11.5px;
 }
 
-.history-nav {
-  display: flex;
+.order-page .history-back {
+  display: inline-flex;
   align-items: center;
-  gap: 14px;
-  color: var(--muted);
-  font-size: 12px;
+  gap: 6px;
+  min-height: 40px;
+  padding: 9px 14px;
+  border: 1px solid var(--green);
+  border-radius: 10px;
+  background: var(--green);
+  color: #fdf6e9;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
 }
 
-.history-back {
-  color: var(--green);
-  text-decoration: underline;
-  text-underline-offset: 3px;
+.order-page .history-back:hover {
+  background: var(--green-2);
+  border-color: var(--green-2);
+  color: #fdf6e9;
+}
+
+.order-page .history-back:focus-visible {
+  outline: 2px solid rgba(45, 74, 58, 0.45);
+  outline-offset: 2px;
+}
+
+.order-page .history-back svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
 }
 
 .history-main {
@@ -3851,7 +3877,7 @@
   font-size: 13px;
 }
 
-.history-home-btn {
+.order-page .history-home-btn {
   display: inline-flex;
   align-items: center;
   min-height: 38px;
@@ -3864,7 +3890,7 @@
   white-space: nowrap;
 }
 
-.history-home-btn:hover {
+.order-page .history-home-btn:hover {
   background: var(--green);
   color: #f8f1e4;
 }

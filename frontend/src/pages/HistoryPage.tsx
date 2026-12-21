@@ -312,18 +312,21 @@ export default function HistoryPage({ identity }: HistoryPageProps) {
               <small>点过的菜</small>
             </span>
           </Link>
-          <nav className="history-nav" aria-label="页面导航">
-            <span className="history-date">{dateLabel(now)}</span>
-            <Link className="history-back" to="/">
-              回到点餐
-            </Link>
-          </nav>
+          <Link
+            className="history-back"
+            to="/"
+            data-testid="history-back-button"
+          >
+            <Icon name="arrowLeft" /> 回到点餐
+          </Link>
         </header>
 
         <main className="history-main">
           <div className="history-heading">
             <div>
-              <p className="history-kicker">{identity.tableName}</p>
+              <p className="history-kicker">
+                {identity.tableName} · {dateLabel(now)}
+              </p>
               <h1 id="historyTitle" tabIndex={-1}>
                 点过的菜
               </h1>
@@ -331,9 +334,6 @@ export default function HistoryPage({ identity }: HistoryPageProps) {
                 <p className="history-lead">连接断开了，正在自动重连</p>
               ) : null}
             </div>
-            <Link className="history-home-btn" to="/">
-              去点餐
-            </Link>
           </div>
 
           {notice ? (
