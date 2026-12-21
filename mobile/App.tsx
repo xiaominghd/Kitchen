@@ -6,6 +6,7 @@ import {
   ActivityIndicator,
   BackHandler,
   Image,
+  KeyboardAvoidingView,
   Linking,
   Pressable,
   StyleSheet,
@@ -87,7 +88,7 @@ export default function App() {
     <SafeAreaProvider>
       <StatusBar style="dark" />
       <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-        <View style={styles.root}>
+        <KeyboardAvoidingView style={styles.root} behavior="padding">
           <WebView
             ref={webViewRef}
             source={{ uri: APP_URL }}
@@ -155,7 +156,7 @@ export default function App() {
               </Pressable>
             </View>
           ) : null}
-        </View>
+        </KeyboardAvoidingView>
       </SafeAreaView>
     </SafeAreaProvider>
   );

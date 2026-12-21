@@ -354,6 +354,7 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
   const [orderFocusSignal, setOrderFocusSignal] = useState(0);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [sseUnsupported, setSseUnsupported] = useState(false);
+  const [manualSyncing, setManualSyncing] = useState(false);
   const [now, setNow] = useState(() => new Date());
 
   /* ---------------------------------------------------------------------- */
@@ -382,7 +383,7 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
       new URLSearchParams(window.location.search).get('cart') === '1'
   );
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const syncAllRef = useRef<() => Promise<void>>(async () => undefined);
+  const syncAllRef = useRef<() => Promise<boolean>>(async () => false);
 
   if (!pendingLoadedRef.current) {
     pendingLoadedRef.current = true;
@@ -650,10 +651,11 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
     }
   }, [applyMenuData]);
 
-  const syncAll = useCallback(async (): Promise<void> => {
-    if (syncingRef.current) return;
+  const syncAll = useCallback(async (): Promise<boolean> => {
+    if (syncingRef.current) return false;
     syncingRef.current = true;
     lastSyncAtRef.current = Date.now();
+    let ok = false;
     try {
       const [menuData, stateData] = await Promise.all([
         api.getMenu(),
@@ -666,12 +668,25 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
           serverTime: stateData.serverTime
         });
       }
+      ok = true;
     } catch {
       // 连接状态由 SSE Hook 与离线轮询继续管理。
     } finally {
       syncingRef.current = false;
     }
+    return ok;
   }, [applyMenuData, applyOrdersData]);
+
+  const handleManualSync = useCallback(async () => {
+    if (manualSyncing || syncingRef.current) return;
+    setManualSyncing(true);
+    const ok = await syncAll();
+    setManualSyncing(false);
+    pushToast(
+      ok ? '订单和菜单已刷新。' : '刷新失败，请检查网络后再试。',
+      ok ? 'success' : 'info'
+    );
+  }, [manualSyncing, pushToast, syncAll]);
 
   /* ---------------------------------------------------------------------- */
   /* 首次加载                                                                */
@@ -1638,17 +1653,20 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
             </nav>
 
             <div className="masthead-side">
-              <span
-                className="connection"
+              <button
+                className={`connection${manualSyncing ? ' is-syncing' : ''}`}
+                type="button"
                 data-state={displayConnection}
-                role="status"
-                aria-live="polite"
-                title={connectionTitle}
+                onClick={() => void handleManualSync()}
+                disabled={manualSyncing}
+                aria-label={`${connectionTitle}。点击刷新订单和菜单`}
+                title={`${connectionTitle}。点击刷新订单和菜单`}
                 data-testid="connection-status"
               >
                 <i className="connection-dot" aria-hidden="true" />
-                <span>{connectionText}</span>
-              </span>
+                <span aria-live="polite">{connectionText}</span>
+                <Icon name="refresh" className="connection-refresh" />
+              </button>
               <span className="date-stamp" data-testid="date-stamp">
                 {dateLabel(now)}
               </span>
@@ -2007,6 +2025,7 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
             onIncrement={handleSheetIncrement}
             onDecrement={handleSheetDecrement}
             onRemove={handleSheetRemove}
+            onOpenDish={(dishId) => setSelectedDishId(dishId)}
             onClear={handleSheetClear}
             onClose={handleCloseSheet}
             onSubmit={() => {

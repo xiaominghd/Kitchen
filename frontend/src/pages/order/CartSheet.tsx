@@ -32,6 +32,7 @@ export interface CartSheetProps {
   onIncrement: (dishId: string) => void;
   onDecrement: (dishId: string) => void;
   onRemove: (dishId: string) => void;
+  onOpenDish: (dishId: string) => void;
   onClear: () => void;
   onClose: () => void;
   onSubmit: () => void;
@@ -54,6 +55,7 @@ export default function CartSheet({
   onIncrement,
   onDecrement,
   onRemove,
+  onOpenDish,
   onClear,
   onClose,
   onSubmit
@@ -159,13 +161,23 @@ export default function CartSheet({
                 key={dish.id}
                 data-testid={`cart-line-${dish.id}`}
               >
-                <span className="sheet-line-emoji" aria-hidden="true">
-                  {dish.emoji || '🍽️'}
-                </span>
-                <div className="sheet-line-info">
-                  <strong>{dish.name}</strong>
-                  <span>约 {Number(dish.minutes) || 10} 分钟</span>
-                </div>
+                <button
+                  className="sheet-line-open"
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => onOpenDish(dish.id)}
+                  aria-label={`查看${dish.name}的菜品详情`}
+                  data-testid={`cart-open-dish-${dish.id}`}
+                >
+                  <span className="sheet-line-emoji" aria-hidden="true">
+                    {dish.emoji || '🍽️'}
+                  </span>
+                  <span className="sheet-line-info">
+                    <strong>{dish.name}</strong>
+                    <span>约 {Number(dish.minutes) || 10} 分钟</span>
+                  </span>
+                  <Icon name="arrowRight" className="sheet-line-arrow" />
+                </button>
                 <div className="sheet-line-actions">
                   <button
                     className="sheet-line-remove"

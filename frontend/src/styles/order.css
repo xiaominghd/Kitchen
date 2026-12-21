@@ -208,9 +208,44 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
   color: var(--muted);
+  font: inherit;
   font-size: 12px;
+  line-height: 1.4;
   white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.18s ease, color 0.18s ease;
+}
+
+.order-page .connection:hover:not(:disabled) {
+  background: rgba(47, 74, 58, 0.08);
+  color: var(--ink-2);
+}
+
+.order-page .connection:focus-visible {
+  outline: 2px solid rgba(47, 74, 58, 0.45);
+  outline-offset: 2px;
+}
+
+.order-page .connection:disabled {
+  cursor: default;
+  opacity: 0.72;
+}
+
+.order-page .connection-refresh {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  opacity: 0.55;
+}
+
+.order-page .connection.is-syncing .connection-refresh {
+  opacity: 1;
+  animation: op-spin 0.8s linear infinite;
 }
 
 .order-page .connection-dot {
@@ -1732,6 +1767,38 @@
   border: 1px solid var(--line);
   border-radius: 16px;
   background: #fffaf2;
+}
+
+.order-page .sheet-line-open {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.order-page .sheet-line-open:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.order-page .sheet-line-open:hover:not(:disabled) .sheet-line-info strong {
+  color: var(--green-2);
+}
+
+.order-page .sheet-line-arrow {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+  opacity: 0.55;
 }
 
 .order-page .sheet-line-emoji {

@@ -71,6 +71,7 @@ APK 的正式签名不要提交进 Git。只给两个人用可以直接安装签
 - Android 返回键优先在 WebView 历史里后退，没有历史时退出 App；
 - 外站链接用系统浏览器打开；
 - 首次打开显示品牌加载页；网络失败显示重试页；
+- 键盘弹出时通过 `KeyboardAvoidingView` 缩小 WebView；SDK 58 的 Android 默认 edge-to-edge，系统不会自动缩窗口，入口访问码和邀请朋友表单都靠这一层避免被键盘遮挡；H5 的 viewport 同时加了 `interactive-widget=resizes-content`；
 - 照片上传走 WebView 的文件选择器（`react-native-webview` 在 Android 上实现了 `onShowFileChooser`）；
 - 登录、厨房、访问码、用餐记录等全部由远程 H5 处理，壳不保存任何业务数据；
 - PushPlus 通知仍然发到微信，没有接入 App 内推送。
