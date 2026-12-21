@@ -73,6 +73,7 @@ export default function CartSheet({
     active: boolean;
   } | null>(null);
   const suppressClickRef = useRef(false);
+  const clickResetTimerRef = useRef<number | null>(null);
   const closeTimerRef = useRef<number | null>(null);
   const [dragX, setDragX] = useState(0);
   const [dragging, setDragging] = useState(false);
@@ -86,8 +87,32 @@ export default function CartSheet({
       if (closeTimerRef.current !== null) {
         window.clearTimeout(closeTimerRef.current);
       }
+      if (clickResetTimerRef.current !== null) {
+        window.clearTimeout(clickResetTimerRef.current);
+      }
     };
   }, []);
+
+  const scheduleClickReset = () => {
+    if (clickResetTimerRef.current !== null) {
+      window.clearTimeout(clickResetTimerRef.current);
+    }
+    clickResetTimerRef.current = window.setTimeout(() => {
+      suppressClickRef.current = false;
+      clickResetTimerRef.current = null;
+    }, 120);
+  };
+
+  const requestClose = () => {
+    if (dismissing || submitting) return;
+    const panelWidth = panelRef.current?.offsetWidth ?? window.innerWidth;
+    setDragging(false);
+    setDismissing(true);
+    setDragX(panelWidth + 32);
+    closeTimerRef.current = window.setTimeout(() => {
+      onClose();
+    }, 230);
+  };
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLElement>) => {
     if (dismissing || submitting) return;
@@ -98,6 +123,10 @@ export default function CartSheet({
       target.closest('input, textarea, select, [contenteditable="true"]')
     ) {
       return;
+    }
+    if (clickResetTimerRef.current !== null) {
+      window.clearTimeout(clickResetTimerRef.current);
+      clickResetTimerRef.current = null;
     }
     suppressClickRef.current = false;
     swipeStartRef.current = {
@@ -123,7 +152,7 @@ export default function CartSheet({
       }
       start.horizontal = true;
       suppressClickRef.current = true;
-      if (dx > 0) return;
+      if (dx < 0) return;
       start.active = true;
       setDragging(true);
       try {
@@ -134,9 +163,9 @@ export default function CartSheet({
     }
 
     if (!start.active) return;
-    if (dx < 0) {
+    if (dx > 0) {
       const panelWidth = panelRef.current?.offsetWidth ?? window.innerWidth;
-      setDragX(Math.max(dx, -(panelWidth + 24)));
+      setDragX(Math.min(dx, panelWidth + 24));
     } else {
       setDragX(0);
     }
@@ -146,17 +175,14 @@ export default function CartSheet({
     const start = swipeStartRef.current;
     if (!start || start.pointerId !== event.pointerId) return;
     swipeStartRef.current = null;
+    scheduleClickReset();
     if (!start.active) return;
     setDragging(false);
     const dx = event.clientX - start.x;
     const panelWidth = panelRef.current?.offsetWidth ?? window.innerWidth;
     const threshold = Math.min(96, panelWidth * 0.28);
-    if (dx <= -threshold) {
-      setDismissing(true);
-      setDragX(-(panelWidth + 32));
-      closeTimerRef.current = window.setTimeout(() => {
-        onClose();
-      }, 230);
+    if (dx >= threshold) {
+      requestClose();
     } else {
       setDragX(0);
     }
@@ -166,6 +192,7 @@ export default function CartSheet({
     const start = swipeStartRef.current;
     if (!start || start.pointerId !== event.pointerId) return;
     swipeStartRef.current = null;
+    scheduleClickReset();
     if (start.active) {
       setDragging(false);
       setDragX(0);
@@ -177,14 +204,16 @@ export default function CartSheet({
     event.preventDefault();
     event.stopPropagation();
     suppressClickRef.current = false;
+    if (clickResetTimerRef.current !== null) {
+      window.clearTimeout(clickResetTimerRef.current);
+      clickResetTimerRef.current = null;
+    }
   };
 
   useModalLayer({
     active: true,
     panelRef,
-    onEscape: () => {
-      if (!submitting) onClose();
-    },
+    onEscape: requestClose,
     fallbackFocusSelector: '#menuTitle'
   });
 
@@ -193,9 +222,7 @@ export default function CartSheet({
       <div
         className="layer-backdrop"
         aria-hidden="true"
-        onClick={() => {
-          if (!submitting) onClose();
-        }}
+        onClick={requestClose}
       />
       <div
         className="order-sheet-drag"
@@ -237,7 +264,7 @@ export default function CartSheet({
             type="button"
             aria-label="关闭确认抽屉"
             disabled={submitting}
-            onClick={onClose}
+            onClick={requestClose}
             data-testid="cart-close-button"
           >
             <Icon name="close" />
