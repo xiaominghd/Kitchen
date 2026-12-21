@@ -1,6 +1,6 @@
 {
   "name": "xiaoliangkou-canteen-frontend",
-  "version": "4.7.2",
+  "version": "4.7.3",
   "private": true,
   "description": "HelloKitchen v4 前端：React + Vite + TypeScript（只通过 /api 与 /uploads 访问后端）",
   "type": "module",

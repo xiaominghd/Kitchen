@@ -2075,7 +2075,11 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
         </footer>
 
         {hasCart ? (
-          <div className="cart-bar" data-testid="cart-bar">
+          <div
+            className="cart-bar"
+            data-testid="cart-bar"
+            onClick={handleOpenSheet}
+          >
             <div className="cart-bar-inner">
               <div className="cart-bar-copy">
                 <span className="cart-bar-kicker">
@@ -2089,7 +2093,6 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
               <button
                 className="cart-bar-btn"
                 type="button"
-                onClick={handleOpenSheet}
                 aria-label={
                   activeOrder
                     ? `加到这一单，共 ${cartItemsCount} 份，并入订单 #${activeOrder.number}`

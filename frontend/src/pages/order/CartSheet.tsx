@@ -1,4 +1,8 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type {
+  MouseEvent as ReactMouseEvent,
+  PointerEvent as ReactPointerEvent
+} from 'react';
 import type { Order, ServeAfterMinutes } from '../../types';
 import type { CartLine } from './utils';
 import {
@@ -61,9 +65,119 @@ export default function CartSheet({
   onSubmit
 }: CartSheetProps) {
   const panelRef = useRef<HTMLElement>(null);
+  const swipeStartRef = useRef<{
+    pointerId: number;
+    x: number;
+    y: number;
+    horizontal: boolean;
+    active: boolean;
+  } | null>(null);
+  const suppressClickRef = useRef(false);
+  const closeTimerRef = useRef<number | null>(null);
+  const [dragX, setDragX] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const [dismissing, setDismissing] = useState(false);
   const mode = activeOrder ? 'add' : 'new';
   const count = cartCount(lines);
   const estimate = estimateCartMinutes(lines);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handlePointerDown = (event: ReactPointerEvent<HTMLElement>) => {
+    if (dismissing || submitting) return;
+    if (event.pointerType === 'mouse') return;
+    const target = event.target;
+    if (
+      target instanceof HTMLElement &&
+      target.closest('input, textarea, select, [contenteditable="true"]')
+    ) {
+      return;
+    }
+    suppressClickRef.current = false;
+    swipeStartRef.current = {
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      horizontal: false,
+      active: false
+    };
+  };
+
+  const handlePointerMove = (event: ReactPointerEvent<HTMLElement>) => {
+    const start = swipeStartRef.current;
+    if (!start || start.pointerId !== event.pointerId) return;
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+
+    if (!start.horizontal) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      if (Math.abs(dy) >= Math.abs(dx)) {
+        swipeStartRef.current = null;
+        return;
+      }
+      start.horizontal = true;
+      suppressClickRef.current = true;
+      if (dx > 0) return;
+      start.active = true;
+      setDragging(true);
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      } catch {
+        // 触摸脱离后由 pointerup/pointercancel 处理。
+      }
+    }
+
+    if (!start.active) return;
+    if (dx < 0) {
+      const panelWidth = panelRef.current?.offsetWidth ?? window.innerWidth;
+      setDragX(Math.max(dx, -(panelWidth + 24)));
+    } else {
+      setDragX(0);
+    }
+  };
+
+  const finishSwipe = (event: ReactPointerEvent<HTMLElement>) => {
+    const start = swipeStartRef.current;
+    if (!start || start.pointerId !== event.pointerId) return;
+    swipeStartRef.current = null;
+    if (!start.active) return;
+    setDragging(false);
+    const dx = event.clientX - start.x;
+    const panelWidth = panelRef.current?.offsetWidth ?? window.innerWidth;
+    const threshold = Math.min(96, panelWidth * 0.28);
+    if (dx <= -threshold) {
+      setDismissing(true);
+      setDragX(-(panelWidth + 32));
+      closeTimerRef.current = window.setTimeout(() => {
+        onClose();
+      }, 230);
+    } else {
+      setDragX(0);
+    }
+  };
+
+  const handlePointerCancel = (event: ReactPointerEvent<HTMLElement>) => {
+    const start = swipeStartRef.current;
+    if (!start || start.pointerId !== event.pointerId) return;
+    swipeStartRef.current = null;
+    if (start.active) {
+      setDragging(false);
+      setDragX(0);
+    }
+  };
+
+  const handleClickCapture = (event: ReactMouseEvent<HTMLElement>) => {
+    if (!suppressClickRef.current) return;
+    event.preventDefault();
+    event.stopPropagation();
+    suppressClickRef.current = false;
+  };
 
   useModalLayer({
     active: true,
@@ -83,16 +197,30 @@ export default function CartSheet({
           if (!submitting) onClose();
         }}
       />
-      <section
-        className="order-sheet"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="sheetTitle"
-        aria-busy={submitting}
-        tabIndex={-1}
-        ref={panelRef}
-        data-testid="cart-sheet"
+      <div
+        className="order-sheet-drag"
+        style={{
+          transform: `translateX(${dragX}px)`,
+          transition: dragging
+            ? 'none'
+            : 'transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1)'
+        }}
       >
+        <section
+          className="order-sheet"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="sheetTitle"
+          aria-busy={submitting || dismissing}
+          tabIndex={-1}
+          ref={panelRef}
+          data-testid="cart-sheet"
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={finishSwipe}
+          onPointerCancel={handlePointerCancel}
+          onClickCapture={handleClickCapture}
+        >
         <div className="sheet-grip" aria-hidden="true" />
         <header className="sheet-head">
           <div>
@@ -160,12 +288,14 @@ export default function CartSheet({
                 className="sheet-line"
                 key={dish.id}
                 data-testid={`cart-line-${dish.id}`}
+                onClick={() => {
+                  if (!submitting) onOpenDish(dish.id);
+                }}
               >
                 <button
                   className="sheet-line-open"
                   type="button"
                   disabled={submitting}
-                  onClick={() => onOpenDish(dish.id)}
                   aria-label={`查看${dish.name}的菜品详情`}
                   data-testid={`cart-open-dish-${dish.id}`}
                 >
@@ -178,7 +308,10 @@ export default function CartSheet({
                   </span>
                   <Icon name="arrowRight" className="sheet-line-arrow" />
                 </button>
-                <div className="sheet-line-actions">
+                <div
+                  className="sheet-line-actions"
+                  onClick={(event) => event.stopPropagation()}
+                >
                   <button
                     className="sheet-line-remove"
                     type="button"
@@ -303,7 +436,8 @@ export default function CartSheet({
             {submitting ? null : <Icon name="arrowRight" />}
           </button>
         </footer>
-      </section>
+        </section>
+      </div>
     </div>
   );
 }
