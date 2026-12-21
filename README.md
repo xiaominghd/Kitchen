@@ -104,6 +104,7 @@ npm run android    # 本机 Android SDK 构建，或使用 EAS
 ```
 
 - 当前加载 `http://39.96.217.54:8787`，`app.json` 里已临时打开 Android 明文流量；切换到 HTTPS 时，把 `extra.appUrl` 改成 HTTPS，并把 `expo-build-properties` 的 `android.usesCleartextTraffic` 改为 `false`。
+- 键盘遮挡用 `KeyboardAvoidingView` 处理（SDK 58 Android 默认 edge-to-edge，系统不会自动缩窗口）；H5 同时设置 `interactive-widget=resizes-content`。
 - Cookie 会话、SSE、AI、用餐照片上传继续由远程 H5 处理；后厨仍用网页。
 - 第一次构建 APK 需要 Android Studio/Android SDK 或 EAS；签名密钥不要提交到 Git。使用说明见 [mobile/README.md](<mobile/README.md>)。
 
@@ -113,7 +114,7 @@ npm run android    # 本机 Android SDK 构建，或使用 EAS
 
 - **后端集成测试 13/13**（真实 PostgreSQL，随机 schema）：健康检查、旧数据迁移/幂等/订单号序列、菜单与分类、订单状态机与并发唯一、图片上传/替换/删除清理、PushPlus 各触发点、SSE、历史保留、AI mock 成功/失败/超时/限流；后厨做法：菜单写入/读取、后厨单菜详情权限、AI 返回做法与缺少做法；用餐记录：标题/评分/文字校验、跨桌与后厨权限、照片上传/读取/删除/清空历史、AI 起名与失败结构；AI 帮我选：点餐会话权限、只返回当前菜单里的菜、非法 id 过滤、空要求校验；QA 回归项：NUL/孤立代理项、严格数字类型、失败请求不消耗订单号、AI 空热量、通知缺配置状态、18 并发菜单更新的最终 SSE 一致性；访问码权限项：长期码/临时码、默认时长、按餐桌隔离、角色限制、撤销立即失效与管理端登录。
 - **前端类型检查**：`npm run build`（`tsc --noEmit` + Vite 构建）通过。
-- **安卓壳（本地）**：`mobile` 的 `npm run typecheck` 通过，`npx expo-doctor` 20/20；`npx expo export --platform android` 生成 Android Hermes 字节码；`npx expo prebuild --platform android --no-install` 生成原生工程并确认 `usesCleartextTraffic=true`、包名 `cn.ghfspark.hellokitchen`、键盘 `adjustResize`。本机没有 Android SDK，尚未生成 APK、未做真机 WebView/照片选择验证。
+- **安卓壳（本地）**：`mobile` 的 `npm run typecheck` 通过，`npx expo-doctor` 20/20；`npx expo export --platform android` 生成 Android Hermes 字节码；`npx expo prebuild --platform android --no-install` 生成原生工程并确认 `usesCleartextTraffic=true`、包名 `cn.ghfspark.hellokitchen`、键盘 `adjustResize`。v4.7.1 在壳内加入 `KeyboardAvoidingView` 处理 edge-to-edge 键盘遮挡；本机没有 Android SDK，尚未生成 APK、未做真机 WebView/照片选择/键盘复测。
 - **真实数据库浏览器 E2E**：旧单完成与清空、点餐下单 #1002、接单页 SSE 驱动状态、点餐页庆祝、新增菜品（图片/配料/188 千卡/简介）并 SSE 同步到点餐详情、`/test` 零 API 请求、390/1440 视口无横向溢出、页面控制台/网络错误为 0。
 - **生产验证**：真实 DeepSeek 生成（简介/配料/热量/做法、订单标题）、图片上传/读取/删除、`/` `/kitchen` `/test` 与 API 公网 200、生产只读浏览器检查、数据库与图片 volume 备份。
 - **v4.1.0 上线验证（2026-12-19 22:56）**：生产 schema 升至 2，旧订单归入 `home`；后厨管理密码已设置并创建 1 个长期码；公网入口页选桌、长期码点餐、`/history` 显示 #1006、后厨密码登录、访问码页显示长期码、退出登录和 `/test` 均通过真实浏览器验证；手机 390px 无横向溢出，控制台错误 0。
@@ -124,6 +125,7 @@ npm run android    # 本机 Android SDK 构建，或使用 EAS
 - **v4.5.0 上线验证（2026-12-20 12:37）**：生产后厨订单 #1007 小票里 4 个菜名都显示为可点击按钮，实际点开“手撕包菜”进入只读菜品详情（该单菜品暂无做法，显示“还没有做法”）；`GET /api/menu/dishes/tomato-beef` 返回 6 步做法，点餐端 `/api/menu` 仍不返回 `steps`；真实 DeepSeek 生成“番茄炒蛋”返回 5 步做法（未保存）；点餐端详情无“做法”，后厨编辑表单能读回做法；本次验证未创建/修改订单；浏览器控制台错误 0。
 - **v4.6.0 上线验证（2026-12-20 13:22）**：生产 schema 升到 3，`orders.title/rating/review` 和 `order_photos` 已创建；点餐方可在历史页打开 #1007 的用餐记录，真实 DeepSeek“AI 起名”返回“清爽家常四菜汤”（未保存）；后厨修改记录被 403 拒绝；生产订单/记录没有测试写入；浏览器控制台错误 0。
 - **v4.7.0 上线验证（2026-12-20 15:16）**：生产镜像升到 v4.7.0 且容器健康；点餐端悬浮 AI 按钮已移除、历史页不再有“上次吃得不错”重复卡；390px 记录弹层“保存记录”完整在首屏，标题、菜名摘要和关闭按钮正常；后厨标签为“接单/历史/菜单管理/访问码”，历史页标题为“历史订单”，清空确认明确说明会删除用餐记录、评分、文字且无法恢复；生产未发生测试写入，浏览器控制台错误 0。
+- **v4.7.1 上线验证（2026-12-21 16:44）**：生产镜像升到 v4.7.1 且容器健康；点餐 H5 的 viewport 增加 `interactive-widget=resizes-content`，右上角同步状态成为可点击刷新按钮并提示“订单和菜单已刷新。”；已选菜品可点开菜品详情，关闭详情后仍回到已选弹层；菜单分类从 7 类合并为 4 类（下饭菜 5、清爽小炒 2、汤羹 2、主食甜品 5），菜品总数仍为 14；移动壳加入 `KeyboardAvoidingView`；未提交测试订单，生产浏览器控制台错误 0。
 - **多智能体 QA（2026-12-19）**：4 个独立智能体覆盖浏览器、API/DB、前端无障碍与生产审计；修复 2 个 P1、应用层 P2 与多项 P3 后发布 v4.0.1。问题、修复、验证证据和遗留风险见 [QA 修复报告](<docs/v4-qa-report-20261219.md>)。
 - 后端测试命令和数据库环境变量见 [backend/README.md](<backend/README.md>)。
 
@@ -135,12 +137,12 @@ npm run android    # 本机 Android SDK 构建，或使用 EAS
 | 部署目录 | `/opt/xiaoliangkou-v4` |
 | Compose 项目 | `xiaoliangkou-v4` |
 | 公网入口 | `http://39.96.217.54:8787`（TCP 8787） |
-| 镜像 | `xiaoliangkou-api:v4.7.0`、`xiaoliangkou-web:v4.7.0`（旧 `v4.6.0`、`v4.5.0`、`v4.4.0`、`v4.3.1`、`v4.3.0`、`v4.2.0`、`v4.1.0`、`v4.0.0` 保留用于回滚） |
+| 镜像 | `xiaoliangkou-api:v4.7.1`、`xiaoliangkou-web:v4.7.1`（旧 `v4.7.0`、`v4.6.0`、`v4.5.0`、`v4.4.0`、`v4.3.1`、`v4.3.0`、`v4.2.0`、`v4.1.0`、`v4.0.0` 保留用于回滚） |
 | 访问控制 | 后厨管理密码已设置；默认地方“小两口食堂”已有 1 个长期码（不写入仓库）；点餐需要访问码 |
 | 数据库 | PostgreSQL 16（volume `xiaoliangkou-v4_pgdata`） |
 | 图片 | volume `xiaoliangkou-v4_uploads` |
 | 配置 | `/opt/xiaoliangkou-v4/config/{notify,ai}.json`（容器内以 UID 1000 只读挂载） |
-| 迁移数据 | schema v3；当前分类 7、菜品 14、订单 2（#1006、#1007，均已开饭）；下一个订单号 1008；#1007 已填订单名称和 5 星评分，无文字和照片 |
+| 迁移数据 | schema v3；当前分类 4（下饭菜、清爽小炒、汤羹、主食甜品）、菜品 14、订单 2（#1006、#1007，均已开饭）；下一个订单号 1008；#1007 已填订单名称和 5 星评分，无文字和照片 |
 | 旧系统 | `/opt/xiaoliangkou-canteen` 与 systemd 服务仍在盘上，但 **已停止并禁用开机自启** |
 | 旧系统备份 | `/opt/legacy-backups/xiaoliangkou-v2-*.tar.gz` |
 | v4 基线备份 | `/opt/legacy-backups/xiaoliangkou-v4-db-20261219-152255.dump`、`xiaoliangkou-v4-uploads-20261219-152255.tar.gz` |
@@ -152,6 +154,8 @@ npm run android    # 本机 Android SDK 构建，或使用 EAS
 | v4.5.0 上线前备份 | `/opt/legacy-backups/xiaoliangkou-v4-{db,uploads,config,source}-20261220-122850.*`（数据库/图片/配置/源码） |
 | v4.6.0 上线前备份 | `/opt/legacy-backups/xiaoliangkou-v4-{db,uploads,config,source}-20261220-131811.*`（数据库/图片/配置/源码） |
 | v4.7.0 上线前备份 | `/opt/legacy-backups/xiaoliangkou-v4-{db,uploads,config,source}-20261220-151419.*`（数据库/图片/配置/源码） |
+| v4.7.1 上线前备份 | `/opt/legacy-backups/xiaoliangkou-v4-{db,uploads,config,source}-20261221-163939.*`（数据库/图片/配置/源码） |
+| 分类合并前数据库备份 | `/opt/legacy-backups/xiaoliangkou-v4-db-premerge-20261221-164250.dump` |
 
 常用命令：
 
@@ -249,6 +253,7 @@ docs/
   v4.5-kitchen-recipes.md      v4.5.0 后厨订单小票点开菜品详情与做法
   v4.6-meal-records.md         v4.6.0 订餐后的图片、评分、文字与 AI 起名
   v4.7-ui-review.md            v4.7.0 多智能体 UI 复核与修复
+  v4.7.1-mobile-feedback.md    v4.7.1 安卓壳键盘、已选详情、同步和分类调整
   v4-deployment-runbook.md     ECS 部署、备份、回滚、ICP 说明
 data/                          旧 v2 JSON 数据快照（保留，新系统运行期不再使用）
 public/                        v2 页面文件（历史归档）
@@ -272,6 +277,7 @@ server.js / menu-store.js / notify.js   v2 旧代码（历史归档，不参与 
 
 ## 相关文档
 
+- [v4.7.1：移动端点餐反馈修复](<docs/v4.7.1-mobile-feedback.md>)
 - [v4.7.0：多智能体 UI 复核与修复](<docs/v4.7-ui-review.md>)
 - [v4.6.0：订餐后的用餐记录](<docs/v4.6-meal-records.md>)
 - [v4.5.0：后厨菜品详情与做法](<docs/v4.5-kitchen-recipes.md>)
