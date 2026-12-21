@@ -1570,6 +1570,16 @@
    Cart bar
    -------------------------------------------------------------------------- */
 
+.order-page .order-page-content {
+  transform-origin: 50% 0;
+  transition: transform 0.34s cubic-bezier(0.22, 0.61, 0.36, 1);
+  will-change: transform;
+}
+
+.order-page .cart-sheet-open .order-page-content {
+  transform: translate3d(0, 18px, 0) scale(0.985);
+}
+
 .order-page .cart-bar {
   position: fixed;
   left: 50%;
@@ -1689,6 +1699,14 @@
   background: rgba(24, 35, 27, 0.56);
   -webkit-backdrop-filter: blur(3px);
   backdrop-filter: blur(3px);
+}
+
+.order-page .sheet-layer > .layer-backdrop {
+  animation: op-backdrop-in 0.28s ease both;
+}
+
+.order-page .sheet-layer.is-dismissing > .layer-backdrop {
+  animation: op-backdrop-out 0.28s ease both;
 }
 
 .order-page .order-sheet-drag {
@@ -2380,6 +2398,24 @@
 @keyframes op-spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+@keyframes op-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes op-backdrop-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
   }
 }
 

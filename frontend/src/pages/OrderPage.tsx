@@ -336,6 +336,7 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
   const [serveAfterMinutes, setServeAfterMinutes] =
     useState<ServeAfterMinutes>(0);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [cartSheetClosing, setCartSheetClosing] = useState(false);
   const [sheetError, setSheetError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [selectedDishId, setSelectedDishId] = useState<string | null>(null);
@@ -961,6 +962,7 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
   const appClassName = [
     'order-app',
     hasCart ? 'has-cart' : '',
+    showCartSheet && !cartSheetClosing ? 'cart-sheet-open' : '',
     anyModal ? 'is-locked' : ''
   ]
     .filter(Boolean)
@@ -1002,15 +1004,21 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
     if (!sheetOpen || submitting) return;
     if (cartLines.length === 0) {
       setSheetOpen(false);
+      setCartSheetClosing(false);
       setSheetError('');
       setAiPick(null);
     }
   }, [cartLines.length, sheetOpen, submitting]);
 
   useEffect(() => {
+    if (!showCartSheet) setCartSheetClosing(false);
+  }, [showCartSheet]);
+
+  useEffect(() => {
     if (!booted || !openCartOnBootRef.current) return;
     openCartOnBootRef.current = false;
     if (cartItemsCount > 0) {
+      setCartSheetClosing(false);
       setSheetOpen(true);
       pushToast('上次点的菜已经放进来了，看看要不要调整。', 'info');
     }
@@ -1204,12 +1212,14 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
     if (!booted || submittingRef.current) return;
     if (Object.keys(cartRef.current).length === 0) return;
     setSheetError('');
+    setCartSheetClosing(false);
     setSheetOpen(true);
   };
 
   const handleCloseSheet = () => {
     if (submittingRef.current) return;
     setSheetOpen(false);
+    setCartSheetClosing(false);
     setSheetError('');
     setAiPick(null);
   };
@@ -1338,6 +1348,7 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
     commitCart(nextCart);
     setAiPick({ summary, items: picked });
     setSheetError('');
+    setCartSheetClosing(false);
     setSheetOpen(true);
     setHighlight(
       picked.length === 1
@@ -1388,6 +1399,7 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
     setSheetError('');
     setAiPick(null);
     setSheetOpen(false);
+    setCartSheetClosing(false);
     submittingRef.current = false;
     setSubmitting(false);
 
@@ -1629,6 +1641,7 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
           </a>
         ) : null}
 
+        <div className="order-page-content">
         <header className="masthead">
           <div className="masthead-inner">
             <a
@@ -2073,6 +2086,7 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
             </Link>
           </div>
         </footer>
+        </div>
 
         {hasCart ? (
           <div
@@ -2135,6 +2149,7 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
             onOpenDish={(dishId) => setSelectedDishId(dishId)}
             onClear={handleSheetClear}
             onClose={handleCloseSheet}
+            onDismissStart={() => setCartSheetClosing(true)}
             onSubmit={() => {
               void handleSubmitOrder();
             }}

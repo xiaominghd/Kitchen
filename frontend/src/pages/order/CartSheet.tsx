@@ -39,6 +39,8 @@ export interface CartSheetProps {
   onOpenDish: (dishId: string) => void;
   onClear: () => void;
   onClose: () => void;
+  /** 关闭动画开始，先让背后的页面浮上来。 */
+  onDismissStart?: () => void;
   onSubmit: () => void;
 }
 
@@ -62,6 +64,7 @@ export default function CartSheet({
   onOpenDish,
   onClear,
   onClose,
+  onDismissStart,
   onSubmit
 }: CartSheetProps) {
   const panelRef = useRef<HTMLElement>(null);
@@ -76,6 +79,7 @@ export default function CartSheet({
   const clickResetTimerRef = useRef<number | null>(null);
   const closeTimerRef = useRef<number | null>(null);
   const [dragX, setDragX] = useState(0);
+  const [dragY, setDragY] = useState(0);
   const [dragging, setDragging] = useState(false);
   const [dismissing, setDismissing] = useState(false);
   const mode = activeOrder ? 'add' : 'new';
@@ -105,13 +109,14 @@ export default function CartSheet({
 
   const requestClose = () => {
     if (dismissing || submitting) return;
-    const panelWidth = panelRef.current?.offsetWidth ?? window.innerWidth;
+    const panelHeight = panelRef.current?.offsetHeight ?? window.innerHeight;
+    onDismissStart?.();
     setDragging(false);
     setDismissing(true);
-    setDragX(panelWidth + 32);
+    setDragY(panelHeight + 32);
     closeTimerRef.current = window.setTimeout(() => {
       onClose();
-    }, 230);
+    }, 320);
   };
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLElement>) => {
@@ -163,6 +168,7 @@ export default function CartSheet({
     }
 
     if (!start.active) return;
+    setDragY(0);
     if (dx > 0) {
       const panelWidth = panelRef.current?.offsetWidth ?? window.innerWidth;
       setDragX(Math.min(dx, panelWidth + 24));
@@ -185,6 +191,7 @@ export default function CartSheet({
       requestClose();
     } else {
       setDragX(0);
+      setDragY(0);
     }
   };
 
@@ -196,6 +203,7 @@ export default function CartSheet({
     if (start.active) {
       setDragging(false);
       setDragX(0);
+      setDragY(0);
     }
   };
 
@@ -218,7 +226,7 @@ export default function CartSheet({
   });
 
   return (
-    <div className="sheet-layer">
+    <div className={`sheet-layer${dismissing ? ' is-dismissing' : ''}`}>
       <div
         className="layer-backdrop"
         aria-hidden="true"
@@ -227,10 +235,10 @@ export default function CartSheet({
       <div
         className="order-sheet-drag"
         style={{
-          transform: `translateX(${dragX}px)`,
+          transform: `translate3d(${dragX}px, ${dragY}px, 0px)`,
           transition: dragging
             ? 'none'
-            : 'transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1)'
+            : 'transform 0.3s cubic-bezier(0.22, 0.61, 0.36, 1)'
         }}
       >
         <section
