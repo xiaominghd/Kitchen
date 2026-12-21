@@ -1,6 +1,6 @@
 {
   "name": "xiaoliangkou-canteen-backend",
-  "version": "4.8.0",
+  "version": "4.8.1",
   "private": true,
   "description": "HelloKitchen v4 后端：Node.js 20 + TypeScript + Express 5 + PostgreSQL",
   "main": "dist/index.js",

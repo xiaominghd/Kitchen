@@ -8,6 +8,7 @@ import { after, before, test } from 'node:test';
 import { AiService } from '../src/services/ai';
 import {
   extractRecipePage,
+  extractXiaohongshuNote,
   fetchRecipePage,
   isBlockedAddress,
   parseRecipeSourceInput,
@@ -189,6 +190,18 @@ test('站点名称：常见平台与未知域名', () => {
   assert.equal(siteLabel('https://v.douyin.com/abc/'), '抖音');
   assert.equal(siteLabel('https://www.xiachufang.com/recipe/1/'), '下厨房');
   assert.equal(siteLabel('https://www.example.com/recipe'), 'example.com');
+});
+
+test('提取小红书内嵌笔记：读取标题和正文，容忍 undefined 字面量', () => {
+  const html = `<!doctype html><html><head><title>小红书</title></head><body>
+    <script>window.__INITIAL_STATE__={"data":{"noteData":{"noteId":"6690e30e00000000250016d9","type":"video","title":"软烂入味的萝卜炖牛腩","desc":"【食材】\\n牛腩750g、白萝卜400g\\n【步骤】\\n1. 牛腩焯水。\\n2. 炖煮1.5小时。","tagsList":undefined}}};</script>
+  </body></html>`;
+  const note = extractXiaohongshuNote(html, '6690e30e00000000250016d9');
+  assert.equal(note?.title, '软烂入味的萝卜炖牛腩');
+  assert.match(note?.desc ?? '', /牛腩750g/);
+  assert.match(note?.desc ?? '', /炖煮1\.5小时/);
+  assert.equal(extractXiaohongshuNote(html, '000000000000000000000000'), null);
+  assert.equal(extractXiaohongshuNote(html, 'not-a-note-id'), null);
 });
 
 test('AI 菜谱草稿：映射现有分类、允许未知热量并传递来源资料', async () => {

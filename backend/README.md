@@ -199,6 +199,7 @@ npm run migrate:legacy
 
 - 点餐端 `POST /api/recipe-submissions` 接收 `{source, note?}`：`source` 可以是纯链接，也可以是 App 复制出的整段分享文字（会提取第一个 http/https 链接，剩余文字作为分享线索）。
 - 读取只针对公开 HTML：不执行 JS、不带 Cookie/Authorization；解析标题、摘要、JSON-LD `Recipe` 和可见正文，正文超过 9000 字只传前段给 AI；响应最大 4 MB、解压后 8 MB、最多 5 次跳转、单次 12 秒。
+- 小红书公开详情页额外读取 `window.__INITIAL_STATE__`：从最终 URL 取 24 位 noteId，只读修复裸 `undefined` 后解析，并提取目标笔记的 `title`/`desc`；不执行页面脚本，不读取视频画面/字幕。页面没有可用标题正文时仍按分享文字/补充说明兜底。
 - SSRF：仅 http/https + 80/443；拒绝 URL 凭据；DNS 解析结果落在回环、私网、链路本地、保留或 IPv4 映射地址时拒绝；连接钉住已解析地址，重定向重新检查。IPv4/IPv6 分表检查，避免 `::ffff:0:0/96` 误伤正常公网 IPv4。
 - 网页读取失败（401/403/429/超时/非 HTML/内容过少）且有分享文字或补充说明时，使用它们生成草稿并写 `importWarning`；没有兜底内容时返回 422 `SOURCE_UNREADABLE`。
 - AI 草稿只会映射到现有分类；不存在的分类返回空分类。分类、菜名、配料、热量、步骤、时间、难度按菜品字段规则校验；`calories` 可为 null。

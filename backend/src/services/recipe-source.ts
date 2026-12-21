@@ -5,7 +5,7 @@ import net from 'node:net';
 import { TextDecoder } from 'node:util';
 import zlib from 'node:zlib';
 import { HttpError, httpError } from '../errors';
-import { assertWellFormedText } from '../validation';
+import { assertWellFormedText, sanitizeText } from '../validation';
 
 const MAX_SOURCE_INPUT = 2000;
 const MAX_USER_NOTE = 300;
@@ -559,10 +559,19 @@ export async function fetchRecipePage(
         : raw.headers['content-type']
     );
     const extracted = extractRecipePage(html);
+    const site = siteLabel(current.toString());
+    const noteId = xiaohongshuNoteIdFromUrl(current);
+    if (noteId && site === '小红书') {
+      const note = extractXiaohongshuNote(html, noteId);
+      if (note) {
+        if (note.title) extracted.title = note.title;
+        if (note.desc) extracted.bodyText = note.desc;
+      }
+    }
     return {
       ...extracted,
       finalUrl: current.toString(),
-      site: siteLabel(current.toString()),
+      site,
       thinContent:
         extracted.bodyText.length < 120 &&
         !extracted.structuredRecipe &&
@@ -801,4 +810,107 @@ export function siteLabel(url: string): string {
     if (item.pattern.test(hostname)) return item.label;
   }
   return hostname.slice(0, 60);
+}
+
+function xiaohongshuNoteIdFromUrl(url: URL): string | null {
+  const match = /\/(?:discovery\/item|explore|item)\/([0-9a-f]{24})(?:\/|$)/i.exec(url.pathname);
+  return match?.[1] ?? null;
+}
+
+/**
+ * 小红书详情页是先渲染 SPA 再补元信息的页面，普通 HTML 文本提取拿不到笔记正文。
+ * 页面里仍然带着 window.__INITIAL_STATE__ 的数组/对象字面量；这里只做只读 JSON 修复，
+ * 不执行页面脚本，再按 URL 里的笔记 id 找到目标笔记的标题和正文。
+ */
+function repairStateLiterals(source: string): string {
+  let output = '';
+  let inString = false;
+  let escaped = false;
+  for (let index = 0; index < source.length; index += 1) {
+    const char = source[index];
+    if (inString) {
+      output += char;
+      if (escaped) escaped = false;
+      else if (char === '\\') escaped = true;
+      else if (char === '"') inString = false;
+      continue;
+    }
+    if (char === '"') {
+      inString = true;
+      output += char;
+      continue;
+    }
+    if (
+      source.startsWith('undefined', index) &&
+      !/[A-Za-z0-9_$]/.test(source[index - 1] ?? '') &&
+      !/[A-Za-z0-9_$]/.test(source[index + 9] ?? '')
+    ) {
+      output += 'null';
+      index += 8;
+      continue;
+    }
+    output += char;
+  }
+  return output;
+}
+
+function readInitialState(html: string): unknown | null {
+  const marker = /window\.__INITIAL_STATE__\s*=\s*/.exec(html);
+  if (!marker) return null;
+  const start = marker.index + marker[0].length;
+  const end = html.indexOf('</script>', start);
+  if (end < 0) return null;
+  const raw = html.slice(start, end).trim().replace(/;$/, '');
+  if (!raw.startsWith('{')) return null;
+  try {
+    return JSON.parse(repairStateLiterals(raw));
+  } catch {
+    return null;
+  }
+}
+
+function findXiaohongshuNote(
+  state: unknown,
+  noteId: string
+): { title: string; desc: string } | null {
+  let visited = 0;
+  const stack: Array<{ value: unknown; depth: number }> = [{ value: state, depth: 0 }];
+  while (stack.length > 0 && visited < 50000) {
+    const current = stack.pop();
+    if (!current) break;
+    visited += 1;
+    if (current.depth > 24) continue;
+    const value = current.value;
+    if (Array.isArray(value)) {
+      for (const item of value) stack.push({ value: item, depth: current.depth + 1 });
+      continue;
+    }
+    if (!isPlainObject(value)) continue;
+    if (value.noteId === noteId && (typeof value.title === 'string' || typeof value.desc === 'string')) {
+      return {
+        title: typeof value.title === 'string' ? value.title : '',
+        desc: typeof value.desc === 'string' ? value.desc : ''
+      };
+    }
+    for (const child of Object.values(value)) {
+      stack.push({ value: child, depth: current.depth + 1 });
+    }
+  }
+  return null;
+}
+
+/** 抽取小红书公开详情页内嵌的笔记标题与正文；不读取视频画面/字幕。 */
+export function extractXiaohongshuNote(
+  html: string,
+  noteId: string
+): { title: string; desc: string } | null {
+  if (!/^[0-9a-f]{24}$/i.test(noteId)) return null;
+  const state = readInitialState(html);
+  if (!state) return null;
+  const note = findXiaohongshuNote(state, noteId);
+  if (!note) return null;
+  const title = sanitizeText(note.title).trim().slice(0, 300);
+  const desc = sanitizeText(note.desc).trim().slice(0, MAX_PAGE_TEXT);
+  if (!title && !desc) return null;
+  return { title, desc };
 }
