@@ -8,7 +8,9 @@ import type {
   DishFieldsInput,
   DishIngredientInput,
   KitchenDish,
-  MenuSnapshot
+  MenuResponse,
+  MenuSnapshot,
+  RecipeSubmission
 } from '../../types';
 import {
   COLOR_PRESETS,
@@ -51,6 +53,8 @@ interface AiFeedback {
 
 export interface DishSheetProps {
   dish: KitchenDish | null;
+  /** 从分享菜谱进入时，用它预填表单；保存创建菜品时会同时把分享标记为已上架。 */
+  submission?: RecipeSubmission | null;
   categories: Category[];
   aiStatus: AiStatusState;
   onRefreshAiStatus: () => void;
@@ -82,6 +86,24 @@ function initialSteps(dish: KitchenDish | null): string[] {
   return dish.steps.filter((step): step is string => typeof step === 'string');
 }
 
+function submissionAsDish(submission: RecipeSubmission): KitchenDish {
+  return {
+    id: `submission_${submission.id}`,
+    name: submission.name,
+    emoji: submission.emoji || '🍽️',
+    category: submission.category ?? '',
+    description: submission.description,
+    tag: submission.tag,
+    minutes: submission.minutes,
+    difficulty: submission.difficulty || '简单',
+    colors: [...submission.colors],
+    image: null,
+    ingredients: submission.ingredients.map((item) => ({ ...item })),
+    calories: submission.calories,
+    steps: [...submission.steps]
+  };
+}
+
 function errorFieldId(element: HTMLElement | null): void {
   if (element) {
     try {
@@ -94,6 +116,7 @@ function errorFieldId(element: HTMLElement | null): void {
 
 export function DishSheet({
   dish,
+  submission = null,
   categories,
   aiStatus,
   onRefreshAiStatus,
@@ -104,28 +127,32 @@ export function DishSheet({
   suspended = false
 }: DishSheetProps) {
   const isEdit = dish !== null;
+  const isReview = !isEdit && submission !== null;
+  const draftDish = dish ?? (submission ? submissionAsDish(submission) : null);
   const originalImage = typeof dish?.image === 'string' && dish.image ? dish.image : null;
 
-  const [name, setName] = useState(dish?.name ?? '');
-  const [emoji, setEmoji] = useState(dish?.emoji ?? '');
+  const [name, setName] = useState(draftDish?.name ?? '');
+  const [emoji, setEmoji] = useState(draftDish?.emoji ?? '');
   const [category, setCategory] = useState(() => {
-    const current = dish?.category ?? '';
+    const current = draftDish?.category ?? '';
     if (current && categories.some((item) => item.id === current)) return current;
     // 新增时默认第一个分类；编辑时如果原分类已不存在，留给用户重新选择。
     if (dish) return '';
     return categories[0]?.id ?? '';
   });
-  const [description, setDescription] = useState(dish?.description ?? '');
-  const [tag, setTag] = useState(dish?.tag ?? '');
-  const [minutes, setMinutes] = useState(String(dish?.minutes ?? 10));
-  const [difficulty, setDifficulty] = useState(dish?.difficulty || '简单');
-  const [colors, setColors] = useState<[string, string]>(() => safeColors(dish?.colors));
+  const [description, setDescription] = useState(draftDish?.description ?? '');
+  const [tag, setTag] = useState(draftDish?.tag ?? '');
+  const [minutes, setMinutes] = useState(String(draftDish?.minutes ?? 10));
+  const [difficulty, setDifficulty] = useState(draftDish?.difficulty || '简单');
+  const [colors, setColors] = useState<[string, string]>(() => safeColors(draftDish?.colors));
   const [ingredients, setIngredients] = useState<IngredientDraft[]>(() =>
-    initialIngredients(dish)
+    initialIngredients(draftDish)
   );
-  const [steps, setSteps] = useState<string[]>(() => initialSteps(dish));
+  const [steps, setSteps] = useState<string[]>(() => initialSteps(draftDish));
   const [calories, setCalories] = useState(
-    dish?.calories === null || dish?.calories === undefined ? '' : String(dish.calories)
+    draftDish?.calories === null || draftDish?.calories === undefined
+      ? ''
+      : String(draftDish.calories)
   );
 
   const [imageMode, setImageMode] = useState<'keep' | 'remove'>('keep');
@@ -561,10 +588,18 @@ export function DishSheet({
     setError('');
 
     try {
-      const result =
-        isEdit && dish
-          ? await api.updateDish(dish.id, fields)
-          : await api.createDish({ ...fields, name: trimmedName, category } as CreateDishInput);
+      let result: MenuResponse;
+      if (isEdit && dish) {
+        result = await api.updateDish(dish.id, fields);
+      } else {
+        const createInput = {
+          ...fields,
+          name: trimmedName,
+          category
+        } as CreateDishInput;
+        if (submission) createInput.recipeSubmissionId = submission.id;
+        result = await api.createDish(createInput);
+      }
       onSaved(result, trimmedName, isEdit, result.serverTime);
     } catch (submitError) {
       submittingRef.current = false;
@@ -613,7 +648,14 @@ export function DishSheet({
       >
         <div className="k-sheet-head">
           <div>
-            <h2 id="sheetTitle">{isEdit ? '编辑菜品' : '新增菜品'}</h2>
+            <h2 id="sheetTitle">
+              {isEdit ? '编辑菜品' : isReview ? '审核菜谱' : '新增菜品'}
+            </h2>
+            {submission ? (
+              <p>
+                来自 {submission.sourceSite || '网页'} 的分享，保存后即上架。
+              </p>
+            ) : null}
           </div>
           <button
             className="k-sheet-close"
@@ -637,6 +679,26 @@ export function DishSheet({
           data-testid="dish-form"
         >
           <div className="k-sheet-body">
+            {submission ? (
+              <div className="k-review-origin" data-testid="dish-review-origin">
+                <div className="k-review-origin-head">
+                  <Icon name="inbox" />
+                  <strong>{submission.sourceSite || '网页'} · 分享菜谱</strong>
+                </div>
+                {submission.sourceTitle ? (
+                  <p className="k-review-origin-title">{submission.sourceTitle}</p>
+                ) : null}
+                {submission.importWarning ? (
+                  <p className="k-review-origin-warning">
+                    {submission.importWarning}
+                  </p>
+                ) : null}
+                {submission.userNote ? (
+                  <p>点餐方备注：{submission.userNote}</p>
+                ) : null}
+              </div>
+            ) : null}
+
             <div className="k-field">
               <label className="k-label" htmlFor="dishName">
                 菜名
@@ -1242,10 +1304,13 @@ export function DishSheet({
             >
               {submitting ? (
                 <>
-                  <span className="k-spinner k-spinner-sm" aria-hidden="true" /> 保存中…
+                  <span className="k-spinner k-spinner-sm" aria-hidden="true" />{' '}
+                  {isReview ? '上架中…' : '保存中…'}
                 </>
               ) : isEdit ? (
                 '保存修改'
+              ) : isReview ? (
+                '审核上架'
               ) : (
                 '添加菜品'
               )}

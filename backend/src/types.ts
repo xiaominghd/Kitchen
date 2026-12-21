@@ -90,6 +90,60 @@ export interface AiDishDetails {
   steps: string[];
 }
 
+/** 从网页链接整理的菜谱草稿；categoryName 会映射到现有分类，不存在的分类不自动创建。 */
+export interface AiRecipeDraft {
+  name: string;
+  emoji: string;
+  description: string;
+  categoryName: string;
+  tag: string;
+  difficulty: string;
+  minutes: number;
+  ingredients: DishIngredient[];
+  calories: number | null;
+  steps: string[];
+}
+
+export interface AiRecipeImportInput {
+  title: string;
+  description: string;
+  body: string;
+  shareText: string;
+  note: string;
+  categories: string[];
+}
+
+export type RecipeSubmissionStatus = 'pending_review' | 'published' | 'rejected';
+
+export interface RecipeSubmission {
+  id: string;
+  tableId: string;
+  tableName: string;
+  sourceUrl: string;
+  sourceSite: string;
+  sourceTitle: string;
+  sourceExcerpt: string;
+  userNote: string;
+  importWarning: string;
+  status: RecipeSubmissionStatus;
+  name: string;
+  emoji: string;
+  category: string | null;
+  description: string;
+  tag: string;
+  difficulty: string;
+  minutes: number;
+  colors: string[];
+  ingredients: DishIngredient[];
+  calories: number | null;
+  steps: string[];
+  reviewNote: string;
+  publishedDishId: string | null;
+  createdAt: string;
+  updatedAt: string;
+  reviewedAt: string | null;
+}
+
 export interface AiRecommendation {
   dishId: string;
   reason: string;

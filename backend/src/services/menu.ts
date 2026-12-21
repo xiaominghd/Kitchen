@@ -205,6 +205,20 @@ function readSteps(value: unknown): string[] {
   });
 }
 
+function readRecipeSubmissionId(input: unknown): string | null {
+  if (!isPlainObject(input) || !hasOwn(input, 'recipeSubmissionId')) return null;
+  const value = input.recipeSubmissionId;
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string' || !value.trim()) {
+    throw httpError(400, '菜谱分享 id 格式不正确。', 'BAD_RECIPE_SUBMISSION_ID');
+  }
+  const id = value.trim();
+  if (!isWellFormedIdentifier(id)) {
+    throw httpError(400, '菜谱分享 id 格式不正确。', 'BAD_RECIPE_SUBMISSION_ID');
+  }
+  return id;
+}
+
 function readImageInstruction(input: Record<string, unknown>): ImageInstruction {
   if (hasOwn(input, 'image')) {
     throw httpError(400, '图片只能通过 imageData 上传或 removeImage 移除，不能直接设置 image。', 'IMAGE_FIELD_FORBIDDEN');
@@ -588,11 +602,24 @@ export class MenuService {
 
   async createDish(input: unknown): Promise<MenuSnapshot> {
     let newImageUrl: string | null = null;
+    const recipeSubmissionId = readRecipeSubmissionId(input);
     try {
       return await withTransaction(this.pool, async (client) => {
         await client.query("SELECT pg_advisory_xact_lock(hashtext('xiaoliangkou_menu_write')::bigint)");
         const categoryIds = await loadCategoryIds(client, true);
         const built = buildDish(categoryIds, input, null);
+        if (recipeSubmissionId) {
+          const submission = await client.query<{ status: string }>(
+            'SELECT status FROM recipe_submissions WHERE id = $1 FOR UPDATE',
+            [recipeSubmissionId]
+          );
+          if (!submission.rows[0]) {
+            throw httpError(404, '没有找到这次菜谱分享。', 'RECIPE_SUBMISSION_NOT_FOUND');
+          }
+          if (submission.rows[0].status !== 'pending_review') {
+            throw httpError(409, '这次分享已经处理过了。', 'RECIPE_SUBMISSION_REVIEWED');
+          }
+        }
         if (built.image.kind === 'set') {
           newImageUrl = await saveDishImage(this.uploadDir, built.image.image);
           built.dish.image = newImageUrl;
@@ -623,6 +650,15 @@ export class MenuService {
             positionResult.rows[0].position
           ]
         );
+        if (recipeSubmissionId) {
+          await client.query(
+            `UPDATE recipe_submissions
+             SET status = 'published', published_dish_id = $2, review_note = '',
+                 reviewed_at = now(), updated_at = now()
+             WHERE id = $1`,
+            [recipeSubmissionId, built.dish.id]
+          );
+        }
         return readMenu(client);
       });
     } catch (error) {

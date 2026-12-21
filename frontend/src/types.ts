@@ -84,6 +84,8 @@ export interface DishFieldsInput {
 export interface CreateDishInput extends DishFieldsInput {
   name: string;
   category: string;
+  /** 从分享菜谱上架时携带；服务端会创建菜品并把分享记录标记为已上架。 */
+  recipeSubmissionId?: string;
 }
 
 export type UpdateDishInput = DishFieldsInput;
@@ -277,6 +279,56 @@ export interface AiStatusResponse extends ApiSuccess {
 }
 
 export interface AiDishDetailsResponse extends ApiSuccess, AiDishDetails {}
+
+/* -------------------------------------------------------------------------- */
+/* 用户分享的菜谱与后厨审核                                                     */
+/* -------------------------------------------------------------------------- */
+
+export type RecipeSubmissionStatus = 'pending_review' | 'published' | 'rejected';
+
+export interface RecipeSubmission {
+  id: string;
+  tableId: string;
+  tableName: string;
+  sourceUrl: string;
+  sourceSite: string;
+  sourceTitle: string;
+  sourceExcerpt: string;
+  userNote: string;
+  importWarning: string;
+  status: RecipeSubmissionStatus;
+  name: string;
+  emoji: string;
+  category: string | null;
+  description: string;
+  tag: string;
+  difficulty: string;
+  minutes: number;
+  colors: [string, string];
+  ingredients: DishIngredient[];
+  calories: number | null;
+  steps: string[];
+  reviewNote: string;
+  publishedDishId: string | null;
+  createdAt: string;
+  updatedAt: string;
+  reviewedAt: string | null;
+}
+
+export interface CreateRecipeSubmissionInput {
+  /** 网页链接，或 App 里复制出来的整段分享文字。 */
+  source: string;
+  /** 给大厨的一句话补充说明。 */
+  note?: string;
+}
+
+export interface RecipeSubmissionResponse extends ApiSuccess {
+  submission: RecipeSubmission;
+}
+
+export interface RecipeSubmissionListResponse extends ApiSuccess {
+  submissions: RecipeSubmission[];
+}
 
 /* -------------------------------------------------------------------------- */
 /* 入口、访问码与权限                                                           */

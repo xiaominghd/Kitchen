@@ -22,6 +22,7 @@ import type {
   CreateCategoryInput,
   CreateDishInput,
   CreateOrderInput,
+  CreateRecipeSubmissionInput,
   EntryTablesResponse,
   HealthResponse,
   KitchenDishResponse,
@@ -31,6 +32,8 @@ import type {
   OrderResponse,
   OrdersResponse,
   OrderTitleSuggestionResponse,
+  RecipeSubmissionListResponse,
+  RecipeSubmissionResponse,
   RedeemResponse,
   SessionResponse,
   StateResponse,
@@ -170,6 +173,38 @@ function expectOrderResponse(payload: unknown): OrderResponse {
     invalidResponse(payload);
   }
   return payload as unknown as OrderResponse;
+}
+
+function expectRecipeSubmission(payload: unknown): RecipeSubmissionResponse {
+  if (
+    !isRecord(payload) ||
+    payload.ok !== true ||
+    !isRecord(payload.submission) ||
+    typeof payload.submission.id !== 'string' ||
+    typeof payload.submission.name !== 'string' ||
+    typeof payload.submission.status !== 'string'
+  ) {
+    invalidResponse(payload);
+  }
+  return payload as unknown as RecipeSubmissionResponse;
+}
+
+function expectRecipeSubmissionList(payload: unknown): RecipeSubmissionListResponse {
+  if (
+    !isRecord(payload) ||
+    payload.ok !== true ||
+    !Array.isArray(payload.submissions) ||
+    !payload.submissions.every(
+      (item) =>
+        isRecord(item) &&
+        typeof item.id === 'string' &&
+        typeof item.name === 'string' &&
+        typeof item.status === 'string'
+    )
+  ) {
+    invalidResponse(payload);
+  }
+  return payload as unknown as RecipeSubmissionListResponse;
 }
 
 function expectOrdersResponse(payload: unknown): OrdersResponse {
@@ -447,6 +482,46 @@ export const api = {
     return apiRequest<OrdersResponse>('/api/orders/history', { method: 'DELETE' }).then(
       expectOrdersResponse
     );
+  },
+
+  /** 点餐端：我这一桌分享过的菜谱（含审核状态）。 */
+  getRecipeSubmissions(): Promise<RecipeSubmissionListResponse> {
+    return apiRequest<RecipeSubmissionListResponse>('/api/recipe-submissions').then(
+      expectRecipeSubmissionList
+    );
+  },
+
+  /** 点餐端：粘贴链接/分享文字，让服务端读取并生成菜谱草稿。 */
+  createRecipeSubmission(
+    input: CreateRecipeSubmissionInput,
+    options: { signal?: AbortSignal } = {}
+  ): Promise<RecipeSubmissionResponse> {
+    return apiRequest<RecipeSubmissionResponse>('/api/recipe-submissions', {
+      method: 'POST',
+      body: input,
+      signal: options.signal
+    }).then(expectRecipeSubmission);
+  },
+
+  /** 后厨：所有分享菜谱，待审核排在前面。 */
+  getAdminRecipeSubmissions(): Promise<RecipeSubmissionListResponse> {
+    return apiRequest<RecipeSubmissionListResponse>(
+      '/api/admin/recipe-submissions'
+    ).then(expectRecipeSubmissionList);
+  },
+
+  /** 后厨：退回一条还没审核的分享。 */
+  rejectRecipeSubmission(
+    submissionId: string,
+    note = ''
+  ): Promise<RecipeSubmissionResponse> {
+    return apiRequest<RecipeSubmissionResponse>(
+      `/api/admin/recipe-submissions/${encodeURIComponent(submissionId)}/reject`,
+      {
+        method: 'POST',
+        body: { note }
+      }
+    ).then(expectRecipeSubmission);
   },
 
   createDish(input: CreateDishInput): Promise<MenuResponse> {

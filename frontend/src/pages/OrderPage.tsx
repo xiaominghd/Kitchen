@@ -31,6 +31,7 @@ import AiPickSheet from './order/AiPickSheet';
 import MealRecordSheet from './order/MealRecordSheet';
 import { ActiveOrderCard } from './order/OrderRail';
 import InviteSheet from './order/InviteSheet';
+import ShareRecipeSheet from './order/ShareRecipeSheet';
 import {
   Celebration,
   ConfirmDialog,
@@ -344,6 +345,7 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
     useState<ConfirmRequest | null>(null);
   const [celebration, setCelebration] = useState<Order | null>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [shareRecipeOpen, setShareRecipeOpen] = useState(false);
   const [aiPickOpen, setAiPickOpen] = useState(false);
   const [aiPick, setAiPick] = useState<CartAiPick | null>(null);
   const [recordOrderId, setRecordOrderId] = useState<string | null>(null);
@@ -1661,6 +1663,15 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
             </a>
 
             <nav className="order-nav" aria-label="点餐导航">
+              <button
+                className="order-nav-link"
+                type="button"
+                id="shareRecipeButton"
+                onClick={() => setShareRecipeOpen(true)}
+                data-testid="share-recipe-button"
+              >
+                分享菜谱
+              </button>
               {identity.role === 'member' ? (
                 <button
                   className="order-nav-link"
@@ -2165,6 +2176,10 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
 
         {inviteOpen ? (
           <InviteSheet onClose={() => setInviteOpen(false)} />
+        ) : null}
+
+        {shareRecipeOpen ? (
+          <ShareRecipeSheet onClose={() => setShareRecipeOpen(false)} />
         ) : null}
 
         {aiPickOpen ? (

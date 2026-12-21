@@ -90,6 +90,47 @@ CREATE TABLE IF NOT EXISTS dishes (
 CREATE INDEX IF NOT EXISTS dishes_category_idx ON dishes(category_id);
 CREATE INDEX IF NOT EXISTS dishes_position_idx ON dishes(position, id);
 
+-- 点餐端分享的菜谱：先存成草稿，后厨审核通过后才写入 dishes 并上架。
+CREATE TABLE IF NOT EXISTS recipe_submissions (
+  id text PRIMARY KEY,
+  table_id text NOT NULL REFERENCES dining_tables(id) ON DELETE CASCADE,
+  code_id text REFERENCES access_codes(id) ON DELETE SET NULL,
+  source_url text NOT NULL CHECK (char_length(source_url) <= 2048),
+  source_site text NOT NULL DEFAULT '' CHECK (char_length(source_site) <= 60),
+  source_title text NOT NULL DEFAULT '' CHECK (char_length(source_title) <= 300),
+  source_excerpt text NOT NULL DEFAULT '' CHECK (char_length(source_excerpt) <= 4000),
+  user_note text NOT NULL DEFAULT '' CHECK (char_length(user_note) <= 300),
+  import_warning text NOT NULL DEFAULT '' CHECK (char_length(import_warning) <= 300),
+  status text NOT NULL DEFAULT 'pending_review'
+    CHECK (status IN ('pending_review', 'published', 'rejected')),
+  name text NOT NULL CHECK (char_length(btrim(name)) BETWEEN 1 AND 30),
+  emoji text NOT NULL DEFAULT '🍽️' CHECK (char_length(emoji) BETWEEN 1 AND 16),
+  category_id text REFERENCES categories(id) ON DELETE SET NULL,
+  description text NOT NULL DEFAULT '' CHECK (char_length(description) <= 200),
+  tag text NOT NULL DEFAULT '' CHECK (char_length(tag) <= 20),
+  difficulty text NOT NULL DEFAULT '简单' CHECK (char_length(difficulty) <= 12),
+  minutes integer NOT NULL DEFAULT 30 CHECK (minutes BETWEEN 1 AND 240),
+  colors jsonb NOT NULL DEFAULT '["#FFE4D5","#F4A983"]'::jsonb
+    CHECK (jsonb_typeof(colors) = 'array' AND jsonb_array_length(colors) = 2),
+  ingredients jsonb NOT NULL DEFAULT '[]'::jsonb
+    CHECK (jsonb_typeof(ingredients) = 'array'),
+  calories integer CHECK (calories IS NULL OR (calories BETWEEN 0 AND 5000)),
+  steps jsonb NOT NULL DEFAULT '[]'::jsonb
+    CHECK (jsonb_typeof(steps) = 'array'),
+  review_note text NOT NULL DEFAULT '' CHECK (char_length(review_note) <= 300),
+  published_dish_id text REFERENCES dishes(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  reviewed_at timestamptz
+);
+
+CREATE INDEX IF NOT EXISTS recipe_submissions_status_idx
+  ON recipe_submissions(status, created_at DESC);
+CREATE INDEX IF NOT EXISTS recipe_submissions_table_idx
+  ON recipe_submissions(table_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS recipe_submissions_dish_idx
+  ON recipe_submissions(published_dish_id);
+
 CREATE TABLE IF NOT EXISTS orders (
   id text PRIMARY KEY,
   number integer NOT NULL UNIQUE,
@@ -217,7 +258,7 @@ CREATE SEQUENCE IF NOT EXISTS order_number_seq
   CACHE 1;
 `;
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 export async function migrateDatabase(pool: Pool): Promise<void> {
   const client = await pool.connect();

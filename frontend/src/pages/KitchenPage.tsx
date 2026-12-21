@@ -5,7 +5,14 @@ import '../styles/kitchen.css';
 import { useServerEvents } from '../hooks/useServerEvents';
 import { ADMIN_API_EVENTS_URL, api } from '../lib/api';
 import { isStaleServerTime, serverTimeMs } from '../lib/freshness';
-import type { Category, Dish, KitchenDish, MenuSnapshot, Order } from '../types';
+import type {
+  Category,
+  Dish,
+  KitchenDish,
+  MenuSnapshot,
+  Order,
+  RecipeSubmission
+} from '../types';
 import { AccessPanel } from './kitchen/AccessPanel';
 import { CategorySheet } from './kitchen/CategorySheet';
 import { ConfirmDialog } from './kitchen/ConfirmDialog';
@@ -13,6 +20,7 @@ import { isActiveStatus } from './kitchen/constants';
 import { DishSheet } from './kitchen/DishSheet';
 import {
   describeError,
+  isMissingOrConflictError,
   normalizeMenu,
   sameLocalDay,
   sortOrders,
@@ -22,6 +30,8 @@ import { useToasts } from './kitchen/hooks';
 import { BrandMark, Icon } from './kitchen/icons';
 import { MenuPanel } from './kitchen/MenuPanel';
 import { OrdersPanel } from './kitchen/OrdersPanel';
+import { ReviewPanel } from './kitchen/ReviewPanel';
+import { ReviewSubmissionSheet } from './kitchen/ReviewSubmissionSheet';
 import { KitchenDishDetailSheet } from './kitchen/KitchenDishDetailSheet';
 import { KitchenOrderRecordSheet } from './kitchen/KitchenOrderRecordSheet';
 import { HistoryPanel } from './kitchen/HistoryPanel';
@@ -60,13 +70,20 @@ export interface KitchenPageProps {
   onLogout: () => Promise<void> | void;
 }
 
-const KITCHEN_TABS: KitchenTab[] = ['orders', 'history', 'menu', 'access'];
+const KITCHEN_TABS: KitchenTab[] = ['orders', 'review', 'history', 'menu', 'access'];
 
 export default function KitchenPage({ onLogout }: KitchenPageProps) {
   const { toasts, pushToast } = useToasts();
 
   const [orders, setOrders] = useState<Order[]>([]);
   const [menu, setMenu] = useState<MenuSnapshot>({ categories: [], dishes: [] });
+  const [recipeSubmissions, setRecipeSubmissions] = useState<RecipeSubmission[]>([]);
+  const [submissionsLoading, setSubmissionsLoading] = useState(true);
+  const [submissionsError, setSubmissionsError] = useState('');
+  const [reviewSubmission, setReviewSubmission] =
+    useState<RecipeSubmission | null>(null);
+  const [dishSubmission, setDishSubmission] =
+    useState<RecipeSubmission | null>(null);
   const [tab, setTab] = useState<KitchenTab>('orders');
   const [bootState, setBootState] = useState<BootState>('loading');
   const [bootError, setBootError] = useState('');
@@ -94,11 +111,13 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
   const ordersLoadedRef = useRef(false);
   const bootTokenRef = useRef(0);
   const aiTokenRef = useRef(0);
+  const submissionsTokenRef = useRef(0);
   const bannerRefreshingRef = useRef(false);
   const latestOrdersServerTimeRef = useRef(0);
   const latestMenuServerTimeRef = useRef(0);
   const confirmResolverRef = useRef<((ok: boolean) => void) | null>(null);
   const tabOrdersRef = useRef<HTMLButtonElement>(null);
+  const tabReviewRef = useRef<HTMLButtonElement>(null);
   const tabHistoryRef = useRef<HTMLButtonElement>(null);
   const tabMenuRef = useRef<HTMLButtonElement>(null);
   const tabAccessRef = useRef<HTMLButtonElement>(null);
@@ -197,6 +216,35 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
     }
   }, [applyMenu, applyOrders]);
 
+  const loadRecipeSubmissions = useCallback(
+    async (options: { silent?: boolean } = {}) => {
+      const token = submissionsTokenRef.current + 1;
+      submissionsTokenRef.current = token;
+      if (!options.silent) {
+        setSubmissionsLoading(true);
+        setSubmissionsError('');
+      }
+      try {
+        const payload = await api.getAdminRecipeSubmissions();
+        if (token !== submissionsTokenRef.current) return;
+        setRecipeSubmissions(
+          Array.isArray(payload.submissions) ? payload.submissions : []
+        );
+        setSubmissionsError('');
+      } catch (error) {
+        if (token !== submissionsTokenRef.current) return;
+        setSubmissionsError(
+          describeError(error, '读取菜谱分享失败，请稍后再试。')
+        );
+      } finally {
+        if (token === submissionsTokenRef.current) {
+          setSubmissionsLoading(false);
+        }
+      }
+    },
+    []
+  );
+
   const boot = useCallback(async () => {
     const token = bootTokenRef.current + 1;
     bootTokenRef.current = token;
@@ -251,8 +299,24 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
     void boot();
     return () => {
       bootTokenRef.current += 1;
+      submissionsTokenRef.current += 1;
     };
   }, [boot]);
+
+  useEffect(() => {
+    if (!booted) return undefined;
+    void loadRecipeSubmissions();
+    return undefined;
+  }, [booted, loadRecipeSubmissions]);
+
+  useEffect(() => {
+    if (!booted) return undefined;
+    const timer = window.setInterval(() => {
+      if (document.hidden) return;
+      void loadRecipeSubmissions({ silent: true });
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, [booted, loadRecipeSubmissions]);
 
   const connection = useServerEvents({
     enabled: booted,
@@ -353,11 +417,18 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
 
   useDocumentTitle(stats.pending, stats.active);
 
+  const pendingRecipeCount = useMemo(
+    () =>
+      recipeSubmissions.filter((item) => item.status === 'pending_review').length,
+    [recipeSubmissions]
+  );
+
   const modalOpen =
     sheet !== null ||
     confirm !== null ||
     dishDetail !== null ||
-    recordOrder !== null;
+    recordOrder !== null ||
+    reviewSubmission !== null;
 
   useEffect(() => {
     document.body.classList.toggle('k-body-lock', modalOpen);
@@ -397,6 +468,9 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
   const selectTab = (next: KitchenTab) => {
     if (tab === next) return;
     setTab(next);
+    if (next === 'review') {
+      void loadRecipeSubmissions({ silent: recipeSubmissions.length > 0 });
+    }
     try {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch {
@@ -421,6 +495,7 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
     selectTab(next);
     const refs: Record<KitchenTab, RefObject<HTMLButtonElement | null>> = {
       orders: tabOrdersRef,
+      review: tabReviewRef,
       history: tabHistoryRef,
       menu: tabMenuRef,
       access: tabAccessRef
@@ -436,6 +511,7 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
     dish: Dish | null,
     preloaded: KitchenDish | null = null
   ) => {
+    setDishSubmission(null);
     if (menu.categories.length === 0) {
       pushToast('还没有分类，请先新增一个分类。', 'error');
       return;
@@ -463,6 +539,7 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
 
   const closeDishSheet = () => {
     setSheet(null);
+    setDishSubmission(null);
     if (returnDishDetail) {
       setDishDetail(returnDishDetail);
       setReturnDishDetail(null);
@@ -475,9 +552,62 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
     wasEdit: boolean,
     serverTime?: string
   ) => {
+    const publishedSubmission = dishSubmission;
     applyMenu(nextMenu, serverTime);
+    setDishSubmission(null);
     closeDishSheet();
+    if (publishedSubmission) {
+      void loadRecipeSubmissions({ silent: true });
+      pushToast(`已审核上架：${name}`, 'success');
+      return;
+    }
     pushToast(wasEdit ? `已保存：${name}` : `已添加：${name}`, 'success');
+  };
+
+  const openReviewSubmission = (submission: RecipeSubmission) => {
+    setReviewSubmission(submission);
+  };
+
+  const handleReviewEdit = () => {
+    const submission = reviewSubmission;
+    if (!submission) return;
+    if (menu.categories.length === 0) {
+      pushToast('还没有分类，请先在菜单管理里新增一个分类。', 'error');
+      return;
+    }
+    setReviewSubmission(null);
+    setReturnDishDetail(null);
+    setDishSubmission(submission);
+    setSheet({ type: 'dish', dish: null });
+  };
+
+  const handleReviewReject = async (note: string): Promise<boolean> => {
+    const submission = reviewSubmission;
+    if (!submission) return false;
+    const confirmed = await askConfirm({
+      title: '退回这次菜谱分享？',
+      text: `《${submission.name}》不会上架，点餐方会看到“未通过”。之后可以重新分享。`,
+      okText: '退回',
+      cancelText: '再看看',
+      danger: true
+    });
+    if (!confirmed) return false;
+    try {
+      const payload = await api.rejectRecipeSubmission(submission.id, note);
+      setRecipeSubmissions((previous) =>
+        previous.map((item) =>
+          item.id === payload.submission.id ? payload.submission : item
+        )
+      );
+      setReviewSubmission(null);
+      pushToast('已退回这次菜谱分享。', 'success');
+      return true;
+    } catch (error) {
+      if (isMissingOrConflictError(error)) {
+        void loadRecipeSubmissions({ silent: true });
+      }
+      throw error;
+    }
   };
 
   const handleCategorySaved = (
@@ -634,6 +764,28 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
             ) : null}
           </button>
           <button
+            className={`k-tab${tab === 'review' ? ' is-active' : ''}`}
+            type="button"
+            id="tabReview"
+            role="tab"
+            aria-selected={tab === 'review'}
+            aria-controls="panelReview"
+            tabIndex={tab === 'review' ? 0 : -1}
+            data-tab="review"
+            data-testid="tab-review"
+            ref={tabReviewRef}
+            onClick={() => selectTab('review')}
+            onKeyDown={handleTabKeyDown}
+          >
+            <Icon name="inbox" />
+            <span>菜谱审核</span>
+            {pendingRecipeCount > 0 ? (
+              <span className="k-tab-badge" data-testid="review-badge">
+                {pendingRecipeCount}
+              </span>
+            ) : null}
+          </button>
+          <button
             className={`k-tab${tab === 'history' ? ' is-active' : ''}`}
             type="button"
             id="tabHistory"
@@ -763,6 +915,16 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
               onOpenDish={(dishId, name) => setDishDetail({ dishId, name })}
               onOpenRecord={(order) => setRecordOrderId(order.id)}
             />
+            <ReviewPanel
+              submissions={recipeSubmissions}
+              hidden={tab !== 'review'}
+              loading={submissionsLoading}
+              error={submissionsError}
+              onRefresh={() =>
+                void loadRecipeSubmissions({ silent: recipeSubmissions.length > 0 })
+              }
+              onReview={openReviewSubmission}
+            />
             <HistoryPanel
               orders={orders}
               hidden={tab !== 'history'}
@@ -812,8 +974,15 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
 
       {sheet?.type === 'dish' ? (
         <DishSheet
-          key={sheet.dish ? `dish-${sheet.dish.id}` : 'dish-new'}
+          key={
+            sheet.dish
+              ? `dish-${sheet.dish.id}`
+              : dishSubmission
+                ? `review-${dishSubmission.id}`
+                : 'dish-new'
+          }
           dish={sheet.dish}
+          submission={dishSubmission}
           categories={menu.categories}
           aiStatus={aiStatus}
           onRefreshAiStatus={handleRefreshAiStatus}
@@ -854,6 +1023,17 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
           key={recordOrder.id}
           order={recordOrder}
           onClose={() => setRecordOrderId(null)}
+        />
+      ) : null}
+
+      {reviewSubmission ? (
+        <ReviewSubmissionSheet
+          key={reviewSubmission.id}
+          submission={reviewSubmission}
+          categories={menu.categories}
+          onClose={() => setReviewSubmission(null)}
+          onEdit={handleReviewEdit}
+          onReject={handleReviewReject}
         />
       ) : null}
 

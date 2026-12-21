@@ -22,7 +22,9 @@ backend/
       images.ts               data URL 解码、真实内容识别、文件读写与清理
       event-hub.ts            SSE 连接与广播
       notify.ts               PushPlus 通知队列
-      ai.ts                   DeepSeek 菜品资料生成
+      ai.ts                   DeepSeek 菜品资料生成、菜谱草稿整理
+      recipe-source.ts        分享链接读取、SSRF 防护、HTML/JSON-LD 菜谱提取
+      recipe-submissions.ts   分享菜谱草稿、后厨审核/退回、按桌隔离
       access.ts               点餐的地方、访问码、会话和管理密码
       rate-limit.ts           AI / 登录 / 访问码 / 临时码的进程内限流
       legacy-migration.ts     旧 menu.json / orders.json 迁移逻辑
@@ -31,6 +33,7 @@ backend/
       migrate-legacy.ts       迁移 CLI
   tests/
     integration.test.ts       真实 PostgreSQL 集成测试（使用合成旧数据）
+    recipe-source.test.ts     分享链接解析、SSRF、HTML 提取与 AI 草稿单元测试
 ```
 
 ## 运行环境与脚本
@@ -44,6 +47,7 @@ npm start
 
 - `npm run dev`：`tsx watch src/index.ts`
 - `npm test`：集成测试；必须提供 `TEST_DATABASE_URL`
+- `npm run test:unit`：分享链接读取与菜谱草稿单元测试（不需要数据库）
 - `npm run migrate:legacy`：用 TypeScript 直接执行旧数据迁移
 - `npm run migrate:legacy:prod`：构建后执行 `dist/scripts/migrate-legacy.js`
 
@@ -98,14 +102,14 @@ API Key 只从服务器配置文件读取，不返回浏览器、不写入日志
 
 服务启动时自动执行幂等 schema 迁移（`CREATE ... IF NOT EXISTS`），并用事务级 advisory lock 避免重复并发建表：
 
-- `categories`、`dishes`、`orders`、`order_items`、`order_photos`、`app_meta`
+- `categories`、`dishes`、`orders`、`order_items`、`order_photos`、`recipe_submissions`、`app_meta`
 - 访问控制表：`dining_tables`（点餐的地方）、`access_codes`（长期码/临时码）、`order_sessions`（点餐会话）、`admin_sessions`（后厨会话）；默认创建一个 `home` / “小两口食堂”
 - 分类名 1–16 字；菜名 1–30 字；旧描述/标签/难度/分钟/颜色校验保留
 - 菜品新字段：`image`（null 或 `/uploads/dishes/...`）、`ingredients` jsonb、`calories` 整数 0–5000 或 null
 - `dishes.steps` 是后厨做法步骤（jsonb 字符串数组）：点餐端菜单接口 `/api/menu` 和 SSE 仍不返回它；后厨编辑接口、AI 菜品资料生成和后厨单个菜品详情接口会读写/返回它
 - `orders` 新增 `table_id`（迁移时旧订单全部归入 `home`）；`active_slot` 生成列 + 唯一索引 `orders_one_active_table_unique`，**每个地方**同一时刻允许一个 `pending/accepted/cooking` 订单
 - `orders` 新增用餐记录字段：`title`（订单名称，≤30 字）、`rating`（1–5 或 null）、`review`（≤300 字）；`order_photos` 保存每单最多 6 张用餐照片的文件名和顺序
-- v4.6 起 schema version 为 3；启动迁移在旧订单表上补字段，并创建 `order_photos` 表
+- v4.6 起订单表增加用餐记录并创建 `order_photos`；v4.8 起 schema version 为 4，新增 `recipe_submissions`（分享菜谱草稿、来源、审核状态与已上架菜品 id）
 - 升级时会删除旧约束 `orders_one_active_unique` 并创建按 `table_id` 的新唯一索引；迁移可重复执行
 - 订单号来自 PostgreSQL 序列 `order_number_seq`；全新数据库从 1001 开始
 - `order_items` 保存下单时快照，`dish_id` 不设外键，删除菜品不丢历史
@@ -152,6 +156,10 @@ npm run migrate:legacy
 | PATCH | `/api/access/settings` | 后厨。修改临时码默认时长（1–720 小时） |
 | POST/DELETE | `/api/access/codes[/:id]` | 后厨。新增长期码/临时码，撤销访问码（会话立即失效） |
 | GET/POST/DELETE | `/api/my/codes[/:id]` | 长期码持有人。查看/派出/撤销本桌临时码；临时码持有人 403 |
+| GET | `/api/recipe-submissions` | 点餐会话。自己这一桌分享的菜谱草稿和审核状态 |
+| POST | `/api/recipe-submissions` | 点餐会话 + 限流。`{source, note?}`，读取链接并生成菜谱草稿；返回 201 |
+| GET | `/api/admin/recipe-submissions` | 后厨。全部分享，待审核优先 |
+| POST | `/api/admin/recipe-submissions/:id/reject` | 后厨。退回待审核分享，可带 `note`（≤300 字） |
 | GET | `/api/state` | 点餐会话按自己的地方过滤，管理端看到全部；响应带桌面 `tableId` |
 | GET | `/api/admin/state` | 后厨。全部订单 |
 | GET | `/api/menu` | 已登录的点餐会话或后厨会话；`{ok, categories, dishes, serverTime}`；点餐端菜单不返回 `steps` |
@@ -159,7 +167,7 @@ npm run migrate:legacy
 | POST | `/api/menu/categories` | 新建分类，返回 201 + 完整菜单（含 `serverTime`） |
 | PATCH | `/api/menu/categories/:id` | 修改分类，返回完整菜单（含 `serverTime`） |
 | DELETE | `/api/menu/categories/:id` | 删除空分类；使用中/最后一个分类返回 409 |
-| POST | `/api/menu/dishes` | 新建菜品，返回 201 + 完整菜单；支持 `imageData` 和 `steps` |
+| POST | `/api/menu/dishes` | 新建菜品，返回 201 + 完整菜单；支持 `imageData`、`steps`；可选 `recipeSubmissionId`，携带时把对应分享标记为已上架 |
 | PATCH | `/api/menu/dishes/:id` | 修改菜品；支持 `imageData` / `removeImage` / `steps` |
 | DELETE | `/api/menu/dishes/:id` | 删除菜品并清理图片 |
 | POST | `/api/orders` | 创建订单；返回 201 + `{order, orders, serverTime}` |
@@ -181,10 +189,23 @@ npm run migrate:legacy
 | GET | `/uploads/dishes/:filename` | 公开只读图片，禁止目录列举和路径穿越 |
 
 除表里标注“公开”的接口外，`/api/*` 都要带有效的点餐会话或后厨会话 Cookie：
-- 菜单写接口、访问码管理、后厨菜品详情（`GET /api/menu/dishes/:id`）、菜品 AI 生成（`/api/ai/dish-details`）、通知状态、清空历史和 `/api/admin/*` 只允许后厨管理端；点餐端 AI 推荐（`/api/ai/recommend`）允许点餐会话或后厨会话。
+- 菜单写接口、访问码管理、后厨菜品详情（`GET /api/menu/dishes/:id`）、菜品 AI 生成（`/api/ai/dish-details`）、通知状态、清空历史、菜谱审核接口和 `/api/admin/*` 只允许后厨管理端；点餐端 AI 推荐（`/api/ai/recommend`）允许点餐会话或后厨会话。
+- 分享菜谱的提交/列表只允许点餐会话，按 `table_id` 隔离；临时码客人也可以分享。后厨能看全部分享。草稿不会通过菜单接口或 SSE 下发给点餐端，只有真正创建菜品后才进入菜单。
 - 订单名称、评分、文字、上传/删除照片和 AI 起名只允许这张订单所属餐桌的点餐会话；后厨可以读取照片和记录，但不能修改。用餐照片 URL 不是公开静态地址，必须带有效会话。
 - 点餐会话只能看/操作自己地方的订单和菜单；临时码会话不能派发临时码，也不能推进订单进度。
 - 后厨管理端和点餐会话各用一个 HttpOnly、SameSite=Lax Cookie；HTTPS 部署时自动加 Secure。
+
+### 菜谱分享与审核
+
+- 点餐端 `POST /api/recipe-submissions` 接收 `{source, note?}`：`source` 可以是纯链接，也可以是 App 复制出的整段分享文字（会提取第一个 http/https 链接，剩余文字作为分享线索）。
+- 读取只针对公开 HTML：不执行 JS、不带 Cookie/Authorization；解析标题、摘要、JSON-LD `Recipe` 和可见正文，正文超过 9000 字只传前段给 AI；响应最大 4 MB、解压后 8 MB、最多 5 次跳转、单次 12 秒。
+- SSRF：仅 http/https + 80/443；拒绝 URL 凭据；DNS 解析结果落在回环、私网、链路本地、保留或 IPv4 映射地址时拒绝；连接钉住已解析地址，重定向重新检查。IPv4/IPv6 分表检查，避免 `::ffff:0:0/96` 误伤正常公网 IPv4。
+- 网页读取失败（401/403/429/超时/非 HTML/内容过少）且有分享文字或补充说明时，使用它们生成草稿并写 `importWarning`；没有兜底内容时返回 422 `SOURCE_UNREADABLE`。
+- AI 草稿只会映射到现有分类；不存在的分类返回空分类。分类、菜名、配料、热量、步骤、时间、难度按菜品字段规则校验；`calories` 可为 null。
+- `recipe_submissions` 状态：`pending_review` → `published`（成功创建菜品）或 `rejected`（后厨退回）。发布在 `POST /api/menu/dishes` 的同一个事务内校验并更新；同一份分享只能成功上架一次，重复返回 409 `RECIPE_SUBMISSION_REVIEWED`。
+- 点餐端看到的状态：`pending_review`、`published`、`rejected`；已处理记录不能再次上架。删除已上架菜品时 `published_dish_id` 置空，分享历史保留。
+- 提交接口按 IP + 餐桌限流（10 分钟 8 次）；同一桌待审核数量上限 30；源文本经过 NUL/孤立代理项清理，AI 返回仍严格校验。
+- 分享菜谱不会主动推送 PushPlus，也不会产生订单；审核上架后的新菜通过现有菜单 SSE 更新到点餐页。
 
 ### 订单
 

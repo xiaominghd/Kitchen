@@ -15,6 +15,11 @@ import { migrateLegacyData, type LegacyMigrationResult } from '../src/services/l
 import { Notifier } from '../src/services/notify';
 import { AiService } from '../src/services/ai';
 import { AccessService } from '../src/services/access';
+import {
+  fetchRecipePage as fetchRecipePageForReal,
+  type FetchedRecipePage
+} from '../src/services/recipe-source';
+import { httpError } from '../src/errors';
 import { InMemoryRateLimiter } from '../src/services/rate-limit';
 import type { Logger } from '../src/logger';
 import type { Order } from '../src/types';
@@ -69,6 +74,7 @@ type AiMode =
 
 type AiRecommendMode = 'success' | 'invalid_id' | 'malformed';
 type AiOrderTitleMode = 'success' | 'missing_title' | 'bad_unicode';
+type AiRecipeImportMode = 'success' | 'malformed';
 
 interface CapturedAi {
   body: Record<string, unknown>;
@@ -116,6 +122,10 @@ let pushShouldFail = false;
 let aiMode: AiMode = 'success';
 let aiRecommendMode: AiRecommendMode = 'success';
 let aiOrderTitleMode: AiOrderTitleMode = 'success';
+let aiRecipeImportMode: AiRecipeImportMode = 'success';
+let recipeFetchOverride:
+  | ((url: string) => Promise<FetchedRecipePage>)
+  | null = null;
 let aiRecommendDishIds: string[] = [];
 let aiRequests: CapturedAi[] = [];
 
@@ -233,6 +243,44 @@ function mockAiUpstream(): Server {
         });
       }
       sendCompletion(recommendationContent);
+      return;
+    }
+
+    if (systemText.includes('菜谱整理助手')) {
+      let categoryName = '';
+      const userText =
+        typeof messages[1]?.content === 'string' ? messages[1].content : '';
+      try {
+        const sourceLine = userText
+          .split('\n')
+          .find((line) => line.trim().startsWith('{'));
+        if (sourceLine) {
+          const data = JSON.parse(sourceLine) as { categories?: unknown };
+          if (Array.isArray(data.categories) && typeof data.categories[0] === 'string') {
+            categoryName = data.categories[0];
+          }
+        }
+      } catch {
+        categoryName = '';
+      }
+      let recipeContent = JSON.stringify({
+        name: '番茄炒蛋',
+        emoji: '🍅',
+        description: '酸甜开胃、鸡蛋软嫩的家常菜。',
+        categoryName,
+        tag: '家常',
+        difficulty: '简单',
+        minutes: 15,
+        ingredients: [
+          { name: '番茄', amount: '2个' },
+          { name: '鸡蛋', amount: '3个' },
+          { name: '盐', amount: '适量' }
+        ],
+        calories: 320,
+        steps: ['番茄切块，鸡蛋打散。', '先把鸡蛋炒到半熟。', '下番茄炒出汁，合炒调味。']
+      });
+      if (aiRecipeImportMode === 'malformed') recipeContent = '这不是 JSON';
+      sendCompletion(recipeContent);
       return;
     }
 
@@ -401,7 +449,9 @@ async function startTemporaryApp(tempAi: AiService): Promise<{
     ai: tempAi,
     access,
     logger,
-    trustProxy: false
+    trustProxy: false,
+    recipeSourceFetcher: (url) =>
+      recipeFetchOverride ? recipeFetchOverride(url) : fetchRecipePageForReal(url)
   });
   const server = http.createServer(instance.app);
   const tempPort = await listenServer(server);
@@ -669,7 +719,9 @@ before(async () => {
     ai,
     access,
     logger,
-    trustProxy: false
+    trustProxy: false,
+    recipeSourceFetcher: (url) =>
+      recipeFetchOverride ? recipeFetchOverride(url) : fetchRecipePageForReal(url)
   });
   appServer = http.createServer(createdApp.app);
   port = await listenServer(appServer);
@@ -2705,4 +2757,246 @@ test('用餐记录：订单名称、评分、文字、照片权限与 AI 起名'
     (await fs.readdir(path.join(uploadDir, 'orders'))).length,
     0
   );
+});
+
+test('菜谱链接分享：生成草稿、后厨审核上架/退回、隔离与权限', { timeout: 60000 }, async () => {
+  const tableName = `菜谱分享测试桌-${Date.now().toString(36)}`;
+  const tableResponse = await api('POST', '/api/access/tables', {
+    name: tableName.slice(0, 20),
+    emoji: '🥘'
+  });
+  assert.equal(tableResponse.status, 201, tableResponse.text);
+  const tableId = tableResponse.body.table.id as string;
+  const codeResponse = await api('POST', '/api/access/codes', {
+    tableId,
+    kind: 'long',
+    label: '分享测试码'
+  });
+  assert.equal(codeResponse.status, 201, codeResponse.text);
+  const code = codeResponse.body.code.code as string;
+  const redeem = await api(
+    'POST',
+    '/api/auth/redeem',
+    { tableId, code },
+    { cookie: null }
+  );
+  assert.equal(redeem.status, 200, redeem.text);
+  const memberCookie = cookieValue(redeem.headers, 'xlc_order');
+
+  const fixturePage = async (url: string): Promise<FetchedRecipePage> => ({
+    finalUrl: url,
+    site: '小红书',
+    title: '番茄炒蛋',
+    description: '酸甜开胃的家常菜',
+    structuredRecipe: '菜名：番茄炒蛋\n食材：\n- 番茄 2 个\n- 鸡蛋 3 个',
+    bodyText: '番茄切块，鸡蛋打散，先炒鸡蛋再炒番茄。',
+    thinContent: false
+  });
+
+  aiRecipeImportMode = 'success';
+  recipeFetchOverride = fixturePage;
+
+  const source =
+    '【番茄炒蛋】 https://www.xiaohongshu.com/explore/test-recipe 复制打开小红书';
+  const created = await api(
+    'POST',
+    '/api/recipe-submissions',
+    { source, note: '少油一点' },
+    { cookie: memberCookie }
+  );
+  assert.equal(created.status, 201, created.text);
+  const first = created.body.submission;
+  assert.equal(first.status, 'pending_review');
+  assert.equal(first.name, '番茄炒蛋');
+  assert.equal(first.sourceSite, '小红书');
+  assert.equal(first.importWarning, '');
+  assert.equal(first.userNote, '少油一点');
+  assert.equal(first.ingredients.length, 3);
+  assert.equal(first.steps.length, 3);
+  assert.ok(first.category);
+  assert.equal('steps' in created.body.submission, true);
+
+  const menuBefore = await api('GET', '/api/menu', undefined, { cookie: memberCookie });
+  assert.equal(menuBefore.status, 200, menuBefore.text);
+
+  // 未审核的草稿不能出现在点餐菜单里。
+  assert.ok(
+    !menuBefore.body.dishes.some((dish: any) => dish.name === '番茄炒蛋'),
+    '待审核草稿不应进入菜单'
+  );
+
+  const userList = await api('GET', '/api/recipe-submissions', undefined, {
+    cookie: memberCookie
+  });
+  assert.equal(userList.status, 200, userList.text);
+  assert.ok(userList.body.submissions.some((item: any) => item.id === first.id));
+  assert.ok(userList.body.submissions.every((item: any) => item.tableId === tableId));
+
+  const adminList = await api('GET', '/api/admin/recipe-submissions');
+  assert.equal(adminList.status, 200, adminList.text);
+  assert.ok(adminList.body.submissions.some((item: any) => item.id === first.id));
+
+  // 匿名、点餐会话与只有管理会话的调用方走各自的权限边界。
+  assertError(
+    await api('POST', '/api/recipe-submissions', { source }, { cookie: null }),
+    401,
+    'AUTH_REQUIRED'
+  );
+  assertError(
+    await api('GET', '/api/admin/recipe-submissions', undefined, {
+      cookie: memberCookie
+    }),
+    401,
+    'ADMIN_AUTH_REQUIRED'
+  );
+  assertError(
+    await api(
+      'POST',
+      '/api/recipe-submissions',
+      { source },
+      { cookie: adminCookie }
+    ),
+    403,
+    'FORBIDDEN'
+  );
+
+  // 网页读取失败但分享文字/补充说明可用时，仍能生成带提示的草稿。
+  recipeFetchOverride = async () => {
+    throw httpError(422, '这个链接需要登录或暂时不允许自动读取。', 'SOURCE_BLOCKED');
+  };
+  const fallback = await api(
+    'POST',
+    '/api/recipe-submissions',
+    {
+      source: '【土豆炖牛肉】 https://www.xiaohongshu.com/explore/blocked',
+      note: '家人爱吃'
+    },
+    { cookie: memberCookie }
+  );
+  assert.equal(fallback.status, 201, fallback.text);
+  assert.match(fallback.body.submission.importWarning, /链接正文没有读取成功/);
+  assert.equal(fallback.body.submission.sourceTitle, '土豆炖牛肉');
+  recipeFetchOverride = fixturePage;
+
+  // 完全没有可整理的标题/文字时，明确失败并提示补充分享文字。
+  recipeFetchOverride = async () => {
+    throw httpError(422, '这个链接需要登录或暂时不允许自动读取。', 'SOURCE_BLOCKED');
+  };
+  assertError(
+    await api(
+      'POST',
+      '/api/recipe-submissions',
+      { source: 'https://www.xiaohongshu.com/explore/unreadable' },
+      { cookie: memberCookie }
+    ),
+    422,
+    'SOURCE_UNREADABLE'
+  );
+  recipeFetchOverride = fixturePage;
+
+  const rejectTarget = await api(
+    'POST',
+    '/api/recipe-submissions',
+    { source: '【退回测试】 https://www.xiaohongshu.com/explore/reject-me' },
+    { cookie: memberCookie }
+  );
+  assert.equal(rejectTarget.status, 201, rejectTarget.text);
+  const rejectTargetId = rejectTarget.body.submission.id as string;
+  const rejected = await api(
+    'POST',
+    `/api/admin/recipe-submissions/${rejectTargetId}/reject`,
+    { note: '食材太少，先不上了' }
+  );
+  assert.equal(rejected.status, 200, rejected.text);
+  assert.equal(rejected.body.submission.status, 'rejected');
+  assert.equal(rejected.body.submission.reviewNote, '食材太少，先不上了');
+  assertError(
+    await api(
+      'POST',
+      `/api/admin/recipe-submissions/${rejectTargetId}/reject`,
+      { note: '重复退回' }
+    ),
+    409,
+    'RECIPE_SUBMISSION_REVIEWED'
+  );
+
+  const rejectedSubmission = rejected.body.submission;
+  assertError(
+    await api('POST', '/api/menu/dishes', {
+      name: rejectedSubmission.name,
+      category: rejectedSubmission.category,
+      recipeSubmissionId: rejectedSubmission.id
+    }),
+    409,
+    'RECIPE_SUBMISSION_REVIEWED'
+  );
+
+  const publish = await api('POST', '/api/menu/dishes', {
+    name: first.name,
+    emoji: first.emoji,
+    category: first.category,
+    description: first.description,
+    tag: first.tag,
+    minutes: first.minutes,
+    difficulty: first.difficulty,
+    colors: first.colors,
+    ingredients: first.ingredients,
+    calories: first.calories,
+    steps: first.steps,
+    recipeSubmissionId: first.id
+  });
+  assert.equal(publish.status, 201, publish.text);
+  const createdDish = publish.body.dishes.find(
+    (dish: any) =>
+      dish.name === first.name &&
+      dish.category === first.category &&
+      Array.isArray(dish.ingredients) &&
+      dish.ingredients.length === 3
+  );
+  assert.ok(createdDish, '上架后应能在菜单里找到新菜品');
+  assert.ok(!('steps' in createdDish));
+
+  const menuAfter = await api('GET', '/api/menu', undefined, { cookie: memberCookie });
+  assert.equal(menuAfter.status, 200, menuAfter.text);
+  assert.ok(menuAfter.body.dishes.some((dish: any) => dish.id === createdDish.id));
+
+  const adminAfter = await api('GET', '/api/admin/recipe-submissions');
+  assert.equal(adminAfter.status, 200, adminAfter.text);
+  const publishedSubmission = adminAfter.body.submissions.find(
+    (item: any) => item.id === first.id
+  );
+  assert.equal(publishedSubmission.status, 'published');
+  assert.equal(publishedSubmission.publishedDishId, createdDish.id);
+  assert.ok(publishedSubmission.reviewedAt);
+
+  const userAfter = await api('GET', '/api/recipe-submissions', undefined, {
+    cookie: memberCookie
+  });
+  assert.equal(userAfter.status, 200, userAfter.text);
+  assert.equal(
+    userAfter.body.submissions.find((item: any) => item.id === first.id).status,
+    'published'
+  );
+  assert.equal(
+    userAfter.body.submissions.find((item: any) => item.id === rejectTargetId).status,
+    'rejected'
+  );
+
+  const kitchenDish = await api('GET', `/api/menu/dishes/${createdDish.id}`);
+  assert.equal(kitchenDish.status, 200, kitchenDish.text);
+  assert.deepEqual(kitchenDish.body.dish.steps, first.steps);
+
+  // 同一份分享只能上架一次。
+  assertError(
+    await api('POST', '/api/menu/dishes', {
+      name: first.name,
+      category: first.category,
+      recipeSubmissionId: first.id
+    }),
+    409,
+    'RECIPE_SUBMISSION_REVIEWED'
+  );
+
+  recipeFetchOverride = null;
+  aiRecipeImportMode = 'success';
 });

@@ -7,6 +7,8 @@ import type { TrustProxySetting } from './config';
 import type { MenuSnapshot, Order } from './types';
 import { MenuService } from './services/menu';
 import { OrderService, type OrderScope } from './services/orders';
+import { RecipeSubmissionService } from './services/recipe-submissions';
+import type { FetchedRecipePage } from './services/recipe-source';
 import { EventHub } from './services/event-hub';
 import { Notifier } from './services/notify';
 import { AiService, parseAiDishInput, parseAiRecommendInput } from './services/ai';
@@ -31,6 +33,8 @@ export interface AppDependencies {
   access: AccessService;
   logger: Logger;
   trustProxy?: TrustProxySetting;
+  /** 测试用：替换网页读取函数；不传时使用带 SSRF 防护的真实读取。 */
+  recipeSourceFetcher?: (url: string) => Promise<FetchedRecipePage>;
 }
 
 export interface CreatedApp {
@@ -125,6 +129,12 @@ export function createApp(dependencies: AppDependencies): CreatedApp {
   const eventHub = new EventHub();
   const menuService = new MenuService({ pool, uploadDir, logger });
   const orderService = new OrderService({ pool, uploadDir, logger });
+  const recipeSubmissionService = new RecipeSubmissionService({
+    pool,
+    logger,
+    ai,
+    fetchPage: dependencies.recipeSourceFetcher
+  });
 
   // 同一进程内把“菜单写入 → 读取提交后的快照 → SSE 广播”串成一条链。
   // 数据库事务锁负责跨进程的写入一致性，这条链负责避免广播乱序或发布旧快照。
@@ -153,6 +163,7 @@ export function createApp(dependencies: AppDependencies): CreatedApp {
   const inviteLimiter = new InMemoryRateLimiter({ windowMs: 60 * 60 * 1000, maxRequests: 30 });
   const recommendLimiter = new InMemoryRateLimiter({ windowMs: 10 * 60 * 1000, maxRequests: 20 });
   const orderTitleLimiter = new InMemoryRateLimiter({ windowMs: 10 * 60 * 1000, maxRequests: 20 });
+  const recipeImportLimiter = new InMemoryRateLimiter({ windowMs: 10 * 60 * 1000, maxRequests: 8 });
 
   const enforceLimit = (
     limiter: InMemoryRateLimiter,
@@ -442,6 +453,55 @@ export function createApp(dependencies: AppDependencies): CreatedApp {
     const order = res.locals.order as OrderIdentity;
     await access.deleteMemberTempCode(routeParam(req.params.id), order.tableId);
     res.json({ ok: true });
+  });
+
+  /* ---------------------------------------------------------------------- */
+  /* 点餐端：分享食谱链接，生成草稿，交给后厨审核                            */
+  /* ---------------------------------------------------------------------- */
+
+  app.get('/api/recipe-submissions', requireAnySession, async (_req, res) => {
+    const order = res.locals.order as OrderIdentity | null;
+    if (!order) {
+      throw httpError(403, '请从点餐页分享食谱。', 'FORBIDDEN');
+    }
+    const submissions = await recipeSubmissionService.listForTable(order.tableId);
+    res.json({ ok: true, submissions });
+  });
+
+  app.post('/api/recipe-submissions', requireAnySession, async (req, res) => {
+    const order = res.locals.order as OrderIdentity | null;
+    if (!order) {
+      throw httpError(403, '请从点餐页分享食谱。', 'FORBIDDEN');
+    }
+    enforceLimit(
+      recipeImportLimiter,
+      `${clientKey(req)}:${order.tableId}`,
+      res,
+      '分享得有点频繁，过一会儿再试。',
+      'RECIPE_IMPORT_RATE_LIMITED'
+    );
+    const submission = await recipeSubmissionService.submit(req.body, {
+      tableId: order.tableId,
+      codeId: order.codeId
+    });
+    res.status(201).json({ ok: true, submission });
+  });
+
+  /* ---------------------------------------------------------------------- */
+  /* 后厨：菜谱审核                                                           */
+  /* ---------------------------------------------------------------------- */
+
+  app.get('/api/admin/recipe-submissions', requireAdmin, async (_req, res) => {
+    const submissions = await recipeSubmissionService.listAll();
+    res.json({ ok: true, submissions });
+  });
+
+  app.post('/api/admin/recipe-submissions/:id/reject', requireAdmin, async (req, res) => {
+    const submission = await recipeSubmissionService.reject(
+      routeParam(req.params.id),
+      req.body
+    );
+    res.json({ ok: true, submission });
   });
 
   /* ---------------------------------------------------------------------- */
