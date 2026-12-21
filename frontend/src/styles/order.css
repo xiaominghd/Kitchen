@@ -1744,11 +1744,29 @@
 }
 
 .order-page .sheet-grip {
+  position: relative;
+  width: 100%;
+  height: 18px;
+  margin: 0 auto 6px;
+  border-radius: 0;
+  background: transparent;
+  touch-action: none;
+}
+
+.order-page .sheet-grip::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
   width: 42px;
   height: 4px;
-  margin: 0 auto 14px;
   border-radius: 999px;
   background: var(--line-strong);
+  transform: translate(-50%, -50%);
+}
+
+.order-page .cart-sheet .sheet-head {
+  touch-action: none;
 }
 
 .order-page .sheet-head {

@@ -72,8 +72,8 @@ export default function CartSheet({
     pointerId: number;
     x: number;
     y: number;
-    horizontal: boolean;
-    active: boolean;
+    direction: 'right' | 'down' | null;
+    canDragDown: boolean;
   } | null>(null);
   const suppressClickRef = useRef(false);
   const clickResetTimerRef = useRef<number | null>(null);
@@ -129,6 +129,9 @@ export default function CartSheet({
     ) {
       return;
     }
+    const canDragDown =
+      target instanceof Element &&
+      Boolean(target.closest('.sheet-grip, .sheet-head'));
     if (clickResetTimerRef.current !== null) {
       window.clearTimeout(clickResetTimerRef.current);
       clickResetTimerRef.current = null;
@@ -138,8 +141,8 @@ export default function CartSheet({
       pointerId: event.pointerId,
       x: event.clientX,
       y: event.clientY,
-      horizontal: false,
-      active: false
+      direction: null,
+      canDragDown
     };
   };
 
@@ -149,16 +152,22 @@ export default function CartSheet({
     const dx = event.clientX - start.x;
     const dy = event.clientY - start.y;
 
-    if (!start.horizontal) {
+    if (!start.direction) {
       if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
       if (Math.abs(dy) >= Math.abs(dx)) {
-        swipeStartRef.current = null;
-        return;
+        if (dy <= 0 || !start.canDragDown) {
+          swipeStartRef.current = null;
+          return;
+        }
+        start.direction = 'down';
+      } else {
+        if (dx < 0) {
+          suppressClickRef.current = true;
+          return;
+        }
+        start.direction = 'right';
       }
-      start.horizontal = true;
       suppressClickRef.current = true;
-      if (dx < 0) return;
-      start.active = true;
       setDragging(true);
       try {
         event.currentTarget.setPointerCapture(event.pointerId);
@@ -167,13 +176,17 @@ export default function CartSheet({
       }
     }
 
-    if (!start.active) return;
-    setDragY(0);
-    if (dx > 0) {
-      const panelWidth = panelRef.current?.offsetWidth ?? window.innerWidth;
-      setDragX(Math.min(dx, panelWidth + 24));
-    } else {
+    if (start.direction === 'down') {
+      const panelHeight = panelRef.current?.offsetHeight ?? window.innerHeight;
       setDragX(0);
+      setDragY(dy > 0 ? Math.min(dy, panelHeight + 24) : 0);
+      return;
+    }
+
+    if (start.direction === 'right') {
+      const panelWidth = panelRef.current?.offsetWidth ?? window.innerWidth;
+      setDragY(0);
+      setDragX(dx > 0 ? Math.min(dx, panelWidth + 24) : 0);
     }
   };
 
@@ -182,12 +195,26 @@ export default function CartSheet({
     if (!start || start.pointerId !== event.pointerId) return;
     swipeStartRef.current = null;
     scheduleClickReset();
-    if (!start.active) return;
+    if (!start.direction) return;
     setDragging(false);
     const dx = event.clientX - start.x;
-    const panelWidth = panelRef.current?.offsetWidth ?? window.innerWidth;
-    const threshold = Math.min(96, panelWidth * 0.28);
-    if (dx >= threshold) {
+    const dy = event.clientY - start.y;
+
+    if (start.direction === 'right') {
+      const panelWidth = panelRef.current?.offsetWidth ?? window.innerWidth;
+      const threshold = Math.min(96, panelWidth * 0.28);
+      if (dx >= threshold) {
+        requestClose();
+      } else {
+        setDragX(0);
+        setDragY(0);
+      }
+      return;
+    }
+
+    const panelHeight = panelRef.current?.offsetHeight ?? window.innerHeight;
+    const downThreshold = Math.min(80, panelHeight * 0.2);
+    if (dy >= downThreshold) {
       requestClose();
     } else {
       setDragX(0);
@@ -200,7 +227,7 @@ export default function CartSheet({
     if (!start || start.pointerId !== event.pointerId) return;
     swipeStartRef.current = null;
     scheduleClickReset();
-    if (start.active) {
+    if (start.direction) {
       setDragging(false);
       setDragX(0);
       setDragY(0);
@@ -242,7 +269,7 @@ export default function CartSheet({
         }}
       >
         <section
-          className="order-sheet"
+          className="order-sheet cart-sheet"
           role="dialog"
           aria-modal="true"
           aria-labelledby="sheetTitle"

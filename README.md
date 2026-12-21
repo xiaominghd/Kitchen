@@ -143,7 +143,7 @@ npm run android    # 本机 Android SDK 构建，或使用 EAS
 | 部署目录 | `/opt/xiaoliangkou-v4` |
 | Compose 项目 | `xiaoliangkou-v4` |
 | 公网入口 | `http://39.96.217.54:8787`（TCP 8787） |
-| 镜像 | `xiaoliangkou-api:v4.7.6`、`xiaoliangkou-web:v4.7.6`（旧 `v4.7.5`、`v4.7.4`、`v4.7.3`、`v4.7.2`、`v4.7.1`、`v4.7.0`、`v4.6.0`、`v4.5.0`、`v4.4.0`、`v4.3.1`、`v4.3.0`、`v4.2.0`、`v4.1.0`、`v4.0.0` 保留用于回滚） |
+| 镜像 | `xiaoliangkou-api:v4.7.7`、`xiaoliangkou-web:v4.7.7`（旧 `v4.7.6`、`v4.7.5`、`v4.7.4`、`v4.7.3`、`v4.7.2`、`v4.7.1`、`v4.7.0`、`v4.6.0`、`v4.5.0`、`v4.4.0`、`v4.3.1`、`v4.3.0`、`v4.2.0`、`v4.1.0`、`v4.0.0` 保留用于回滚） |
 | 访问控制 | 后厨管理密码已设置；默认地方“小两口食堂”已有 1 个长期码（不写入仓库）；点餐需要访问码 |
 | 数据库 | PostgreSQL 16（volume `xiaoliangkou-v4_pgdata`） |
 | 图片 | volume `xiaoliangkou-v4_uploads` |
@@ -166,6 +166,7 @@ npm run android    # 本机 Android SDK 构建，或使用 EAS
 | v4.7.4 上线前备份 | `/opt/legacy-backups/xiaoliangkou-v4-{db,uploads,config,source}-20261221-181541.*`（数据库/图片/配置/源码） |
 | v4.7.5 上线前备份 | `/opt/legacy-backups/xiaoliangkou-v4-{db,uploads,config,source}-20261221-182246.*`（数据库/图片/配置/源码） |
 | v4.7.6 上线前备份 | `/opt/legacy-backups/xiaoliangkou-v4-{db,uploads,config,source}-20261221-183516.*`（数据库/图片/配置/源码） |
+| v4.7.7 上线前备份 | `/opt/legacy-backups/xiaoliangkou-v4-{db,uploads,config,source}-20261221-184144.*`（数据库/图片/配置/源码） |
 | 分类合并前数据库备份 | `/opt/legacy-backups/xiaoliangkou-v4-db-premerge-20261221-164250.dump` |
 
 常用命令：
@@ -270,6 +271,7 @@ docs/
   v4.7.4-cache-fix.md          v4.7.4 修复 Expo Go 旧 H5 缓存
   v4.7.5-right-swipe.md        v4.7.5 确认面板右滑关闭和滑动动效
   v4.7.6-page-float.md         v4.7.6 确认页下滑退场、背景页上浮
+  v4.7.7-drag-handle.md        v4.7.7 按住顶部手柄向下滑关闭
   v4-deployment-runbook.md     ECS 部署、备份、回滚、ICP 说明
 data/                          旧 v2 JSON 数据快照（保留，新系统运行期不再使用）
 public/                        v2 页面文件（历史归档）
@@ -293,6 +295,7 @@ server.js / menu-store.js / notify.js   v2 旧代码（历史归档，不参与 
 
 ## 相关文档
 
+- [v4.7.7：按住顶部手柄向下滑，也可以关闭确认页](<docs/v4.7.7-drag-handle.md>)
 - [v4.7.6：确认页右滑后下滑关闭，背后菜单页上浮回位](<docs/v4.7.6-page-float.md>)
 - [v4.7.5：确认面板改为右滑推出，并补齐滑动动效](<docs/v4.7.5-right-swipe.md>)
 - [v4.7.4：修复 Expo Go 旧 H5 缓存](<docs/v4.7.4-cache-fix.md>)
