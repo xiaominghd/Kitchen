@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { RefObject } from 'react';
+import { registerNativeBack } from '../../lib/nativeBridge';
 
 /**
  * 弹层最基础的键盘与焦点管理：
@@ -75,6 +76,11 @@ export function useModalLayer({
 
     const entry: ModalStackEntry = { id, panel };
     modalStack.push(entry);
+
+    const unregisterNativeBack = registerNativeBack(() => {
+      const top = getTopEntry();
+      if (top && top.id === id) onEscapeRef.current?.();
+    });
 
     const focusInitial = () => {
       const currentPanel = panelRef.current;
@@ -154,6 +160,7 @@ export function useModalLayer({
 
     return () => {
       window.cancelAnimationFrame(frame);
+      unregisterNativeBack();
       document.removeEventListener('keydown', handleKeyDown);
       document.removeEventListener('focusin', handleFocusIn);
 

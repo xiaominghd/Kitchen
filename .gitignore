@@ -12,5 +12,6 @@ frontend/dist/
 backend/dist/
 *.tsbuildinfo
 .qa-*/
+release/*.apk
 .DS_Store
 Thumbs.db

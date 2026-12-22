@@ -45,6 +45,7 @@ export default function App() {
   const [startUrl] = useState(() => `${APP_URL}/?launch=${Date.now()}`);
   const [stage, setStage] = useState<Stage>('loading');
   const [canGoBack, setCanGoBack] = useState(false);
+  const [modalOpen, setModalOpen] = useState(false);
 
   const updateStage = useCallback((next: Stage) => {
     stageRef.current = next;
@@ -60,6 +61,13 @@ export default function App() {
     const subscription = BackHandler.addEventListener(
       'hardwareBackPress',
       () => {
+        // H5 有打开的弹层时，返回键先关弹层，不要直接把整个 WebView 退回上一页。
+        if (modalOpen && webViewRef.current) {
+          webViewRef.current.injectJavaScript(
+            "window.dispatchEvent(new Event('hellokitchen:back')); true;"
+          );
+          return true;
+        }
         if (canGoBack && webViewRef.current) {
           webViewRef.current.goBack();
           return true;
@@ -68,7 +76,7 @@ export default function App() {
       }
     );
     return () => subscription.remove();
-  }, [canGoBack]);
+  }, [canGoBack, modalOpen]);
 
   const handleShouldStartLoad = (url: string) => {
     if (
@@ -105,10 +113,24 @@ export default function App() {
             showsVerticalScrollIndicator={false}
             setSupportMultipleWindows={false}
             allowsBackForwardNavigationGestures
+            onLoadStart={() => setModalOpen(false)}
             onLoadEnd={() => {
               if (stageRef.current === 'loading') updateStage('ready');
             }}
             onError={() => updateStage('error')}
+            onMessage={(event) => {
+              try {
+                const message = JSON.parse(event.nativeEvent.data) as {
+                  type?: string;
+                  open?: boolean;
+                };
+                if (message.type === 'hellokitchen:modal-state') {
+                  setModalOpen(message.open === true);
+                }
+              } catch {
+                // 忽略 H5 页面发出的其他消息。
+              }
+            }}
             onNavigationStateChange={(navigation) => {
               setCanGoBack(navigation.canGoBack);
             }}
@@ -125,12 +147,16 @@ export default function App() {
                 style={styles.brandImage}
                 accessibilityLabel="HelloKitchen"
               />
-              <ActivityIndicator
-                style={styles.spinner}
-                color={COLORS.orange}
-                size="small"
-              />
-              <Text style={styles.loadingText}>正在打开 HelloKitchen…</Text>
+              <Text style={styles.brandTitle}>HelloKitchen</Text>
+              <Text style={styles.brandTagline}>小两口食堂</Text>
+              <View style={styles.loadingRow}>
+                <ActivityIndicator
+                  style={styles.spinner}
+                  color={COLORS.orange}
+                  size="small"
+                />
+                <Text style={styles.loadingText}>正在打开…</Text>
+              </View>
             </View>
           ) : null}
 
@@ -188,10 +214,27 @@ const styles = StyleSheet.create({
     width: 88,
     height: 88,
     borderRadius: 24,
-    marginBottom: 18
+    marginBottom: 14
+  },
+  brandTitle: {
+    color: COLORS.green,
+    fontSize: 25,
+    fontWeight: '700',
+    letterSpacing: 0.2,
+    marginBottom: 4
+  },
+  brandTagline: {
+    color: COLORS.muted,
+    fontSize: 12,
+    letterSpacing: 2,
+    marginBottom: 26
+  },
+  loadingRow: {
+    flexDirection: 'row',
+    alignItems: 'center'
   },
   spinner: {
-    marginBottom: 10
+    marginRight: 8
   },
   loadingText: {
     color: COLORS.muted,

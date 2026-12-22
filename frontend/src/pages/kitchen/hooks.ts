@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, RefObject } from 'react';
+import { registerNativeBack } from '../../lib/nativeBridge';
 import type { ToastItem, ToastType } from './types';
 
 /** 轻量 toast 队列：最多保留 3 条，错误提示停留更久。 */
@@ -55,8 +56,14 @@ export function useEscapeKey(
       if (event.key !== 'Escape') return;
       handlerRef.current(event);
     };
+    const unregisterNativeBack = registerNativeBack((event) => {
+      handlerRef.current(event);
+    });
     document.addEventListener('keydown', listener, capture);
-    return () => document.removeEventListener('keydown', listener, capture);
+    return () => {
+      unregisterNativeBack();
+      document.removeEventListener('keydown', listener, capture);
+    };
   }, [active, capture]);
 }
 
