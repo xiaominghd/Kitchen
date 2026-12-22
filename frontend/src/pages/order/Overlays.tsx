@@ -7,10 +7,7 @@ import {
 import type { CSSProperties } from 'react';
 import type { Order } from '../../types';
 import { hasMealRecord } from '../../lib/orderRecord';
-import {
-  CELEBRATE_COLORS,
-  timeWord
-} from './utils';
+import { CELEBRATE_COLORS } from './utils';
 import { Icon } from './Icons';
 import { useModalLayer } from './useModalLayer';
 
@@ -323,7 +320,6 @@ export function Celebration({
           🍽️
         </div>
         <h2 id="celebrateTitle">开饭啦！</h2>
-        <p>{timeWord()}的饭桌准备好了，趁热吃。</p>
         <div className="celebrate-dishes">
           {items.map((item, index) => {
             const qty = Number(item.qty) || 1;

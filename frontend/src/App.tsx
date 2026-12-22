@@ -7,6 +7,7 @@ import HistoryPage from './pages/HistoryPage';
 import KitchenPage from './pages/KitchenPage';
 import OrderPage from './pages/OrderPage';
 import { BrandMark } from './pages/order/Icons';
+import { useOverlaySwipeDismiss } from './hooks/useOverlaySwipeDismiss';
 
 function BootSplash({ message = '正在打开小食堂…' }: { message?: string }) {
   return (
@@ -57,7 +58,13 @@ function OrderRoute({ mode }: { mode: 'order' | 'history' }) {
   };
 
   return mode === 'order' ? (
-    <OrderPage identity={session.order} onLogout={logout} />
+    <OrderPage
+      identity={session.order}
+      onLogout={logout}
+      canSwitchKitchen={Boolean(
+        session.order && (session.order.isAdmin || session.order.isChef)
+      )}
+    />
   ) : (
     <HistoryPage identity={session.order} />
   );
@@ -67,15 +74,22 @@ function KitchenRoute() {
   const session = useSession();
   if (!session.loaded) return <BootSplash message="正在打开后厨…" />;
 
-  if (session.admin.authenticated) {
+  if (session.kitchen.allowed) {
     const logout = async () => {
       try {
-        await api.logout('admin');
+        await api.logout('all');
       } finally {
         await session.refresh();
       }
     };
-    return <KitchenPage onLogout={logout} />;
+    return (
+      <KitchenPage
+        onLogout={logout}
+        canManage={session.admin.authenticated || session.kitchen.isAdmin}
+        viewerName={session.order?.userName ?? null}
+        hasOrderSession={Boolean(session.order)}
+      />
+    );
   }
 
   if (session.error) {
@@ -91,6 +105,7 @@ function KitchenRoute() {
 }
 
 export default function App() {
+  useOverlaySwipeDismiss();
   return (
     <SessionProvider>
       <Routes>

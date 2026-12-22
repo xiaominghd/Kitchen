@@ -1266,7 +1266,7 @@ test('订单：活动单唯一、加菜合并、状态机、并发唯一约束�
   assert.equal(await activeOrderCount(), 1);
 
   const constraint = await pool.query<{ count: string }>(
-    "SELECT COUNT(*)::text AS count FROM pg_indexes WHERE indexname = 'orders_one_active_table_unique'"
+    "SELECT COUNT(*)::text AS count FROM pg_indexes WHERE indexname = 'orders_one_active_table_unique' AND schemaname = current_schema()"
   );
   assert.equal(Number(constraint.rows[0].count), 1);
 
@@ -2999,4 +2999,401 @@ test('菜谱链接分享：生成草稿、后厨审核上架/退回、隔离与�
 
   recipeFetchOverride = null;
   aiRecipeImportMode = 'success';
+});
+
+test('成员账号：个人专属码、按地方的后厨身份、订单下单人与停用/重置/删除', async () => {
+  const menuResponse = await api('GET', '/api/menu');
+  assert.equal(menuResponse.status, 200, menuResponse.text);
+  const dishId = menuResponse.body.dishes[0].id as string;
+
+  const tableOneResponse = await api('POST', '/api/access/tables', {
+    name: '成员测试桌一',
+    emoji: '🧪'
+  });
+  assert.equal(tableOneResponse.status, 201, tableOneResponse.text);
+  const tableOne = tableOneResponse.body.table.id as string;
+
+  const tableTwoResponse = await api('POST', '/api/access/tables', {
+    name: '成员测试桌二',
+    emoji: '🧪'
+  });
+  assert.equal(tableTwoResponse.status, 201, tableTwoResponse.text);
+  const tableTwo = tableTwoResponse.body.table.id as string;
+
+  const managerResponse = await api('POST', '/api/admin/members', {
+    name: '成员测试主理人',
+    isAdmin: true,
+    places: [{ tableId: tableOne, isChef: true }]
+  });
+  assert.equal(managerResponse.status, 201, managerResponse.text);
+  const manager = managerResponse.body.member;
+  assert.match(manager.code, /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/);
+  assert.equal(manager.isAdmin, true);
+  assert.equal(manager.places[0].tableId, tableOne);
+  assert.equal(manager.places[0].isChef, true);
+
+  const memberResponse = await api('POST', '/api/admin/members', {
+    name: '成员测试顾客',
+    isAdmin: false,
+    places: [{ tableId: tableOne, isChef: false }]
+  });
+  assert.equal(memberResponse.status, 201, memberResponse.text);
+  const member = memberResponse.body.member;
+  assert.equal(member.isAdmin, false);
+  assert.equal(member.places[0].isChef, false);
+
+  assertError(
+    await api('POST', '/api/admin/members', {
+      name: '成员测试顾客',
+      places: [{ tableId: tableOne, isChef: false }]
+    }),
+    409,
+    'MEMBER_NAME_EXISTS'
+  );
+  assertError(
+    await api('POST', '/api/admin/members', {
+      name: '没有地方的成员',
+      places: []
+    }),
+    400,
+    'BAD_MEMBER_PLACES'
+  );
+
+  // 个人专属码进入：必须先加入所选的这个地方。
+  const memberLogin = await api(
+    'POST',
+    '/api/auth/redeem',
+    { tableId: tableOne, code: member.code },
+    { cookie: null }
+  );
+  assert.equal(memberLogin.status, 200, memberLogin.text);
+  const memberCookie = cookieValue(memberLogin.headers, 'xlc_order');
+  assert.ok(memberCookie.startsWith('xlc_order='));
+  assert.equal(memberLogin.body.order.codeKind, 'personal');
+  assert.equal(memberLogin.body.order.codeId, null);
+  assert.equal(memberLogin.body.order.userId, member.id);
+  assert.equal(memberLogin.body.order.userName, '成员测试顾客');
+  assert.equal(memberLogin.body.order.role, 'member');
+  assert.equal(memberLogin.body.order.isChef, false);
+
+  const memberSession = await api('GET', '/api/auth/session', undefined, {
+    cookie: memberCookie
+  });
+  assert.equal(memberSession.status, 200, memberSession.text);
+  assert.equal(memberSession.body.order.isAdmin, false);
+  assert.equal(memberSession.body.order.kitchenAccess, false);
+  assert.equal(memberSession.body.kitchen.allowed, false);
+  assert.deepEqual(memberSession.body.kitchen.places, []);
+
+  const memberOrder = await api(
+    'POST',
+    '/api/orders',
+    { items: [{ id: dishId, qty: 1 }] },
+    { cookie: memberCookie }
+  );
+  assert.equal(memberOrder.status, 201, memberOrder.text);
+  const memberOrderId = memberOrder.body.order.id as string;
+  assert.equal(memberOrder.body.order.orderedByName, '成员测试顾客');
+  assert.equal(memberOrder.body.order.orderedByUserId, member.id);
+  assert.ok(
+    memberOrder.body.orders.every((order: any) => order.tableId === tableOne),
+    '点餐方只能看到当前地方的订单'
+  );
+
+  // 普通顾客还不能进后厨。
+  assertError(
+    await api('GET', '/api/admin/state', undefined, { cookie: memberCookie }),
+    401,
+    'ADMIN_AUTH_REQUIRED'
+  );
+  assertError(
+    await api('GET', '/api/admin/members', undefined, { cookie: memberCookie }),
+    401,
+    'ADMIN_AUTH_REQUIRED'
+  );
+
+  // 主理人用个人专属码进入后，同一套入口就能管理成员和查看所有地方。
+  const managerLogin = await api(
+    'POST',
+    '/api/auth/redeem',
+    { tableId: tableOne, code: manager.code },
+    { cookie: null }
+  );
+  assert.equal(managerLogin.status, 200, managerLogin.text);
+  const managerCookie = cookieValue(managerLogin.headers, 'xlc_order');
+  assert.ok(managerCookie.startsWith('xlc_order='));
+  assert.equal(managerLogin.body.order.isAdmin, true);
+  assert.equal(managerLogin.body.order.kitchenAccess, true);
+
+  const managerSession = await api('GET', '/api/auth/session', undefined, {
+    cookie: managerCookie
+  });
+  assert.equal(managerSession.status, 200, managerSession.text);
+  assert.equal(managerSession.body.kitchen.allowed, true);
+  assert.equal(managerSession.body.kitchen.isAdmin, true);
+
+  const memberList = await api('GET', '/api/admin/members', undefined, {
+    cookie: managerCookie
+  });
+  assert.equal(memberList.status, 200, memberList.text);
+  assert.ok(
+    memberList.body.members.some((item: any) => item.id === member.id),
+    '主理人应能看到成员列表'
+  );
+  const accessOverview = await api('GET', '/api/access/overview', undefined, {
+    cookie: managerCookie
+  });
+  assert.equal(accessOverview.status, 200, accessOverview.text);
+
+  // 另一个地方产生一张订单，用来验证后厨只处理自己负责的地方。
+  const otherOrder = await api('POST', '/api/orders', {
+    items: [{ id: dishId, qty: 1 }],
+    tableId: tableTwo
+  });
+  assert.equal(otherOrder.status, 201, otherOrder.text);
+  const otherOrderId = otherOrder.body.order.id as string;
+
+  // 把顾客升级为“桌一大厨、桌二顾客”：地方身份可以不同。
+  const promote = await api(
+    'PATCH',
+    `/api/admin/members/${member.id}`,
+    {
+      places: [
+        { tableId: tableOne, isChef: true },
+        { tableId: tableTwo, isChef: false }
+      ]
+    },
+    { cookie: managerCookie }
+  );
+  assert.equal(promote.status, 200, promote.text);
+
+  const chefSession = await api('GET', '/api/auth/session', undefined, {
+    cookie: memberCookie
+  });
+  assert.equal(chefSession.status, 200, chefSession.text);
+  assert.equal(chefSession.body.order.isChef, true);
+  assert.equal(chefSession.body.order.kitchenAccess, true);
+  assert.equal(chefSession.body.kitchen.allowed, true);
+  assert.equal(chefSession.body.kitchen.isAdmin, false);
+  assert.deepEqual(
+    chefSession.body.kitchen.places.map((place: any) => place.id),
+    [tableOne]
+  );
+
+  const chefState = await api('GET', '/api/admin/state', undefined, {
+    cookie: memberCookie
+  });
+  assert.equal(chefState.status, 200, chefState.text);
+  assert.ok(
+    chefState.body.orders.some((order: any) => order.id === memberOrderId),
+    '后厨应看到自己负责地方的订单'
+  );
+  assert.ok(
+    chefState.body.orders.every((order: any) => order.tableId === tableOne),
+    '后厨不应看到其他地方的订单'
+  );
+
+  const chefDish = await api('GET', `/api/menu/dishes/${dishId}`, undefined, {
+    cookie: memberCookie
+  });
+  assert.equal(chefDish.status, 200, chefDish.text);
+  assert.ok(Array.isArray(chefDish.body.dish.steps));
+
+  assertError(
+    await api(
+      'PATCH',
+      `/api/admin/orders/${otherOrderId}`,
+      { action: 'accept' },
+      { cookie: memberCookie }
+    ),
+    404,
+    'ORDER_NOT_FOUND'
+  );
+  const chefAccept = await api(
+    'PATCH',
+    `/api/admin/orders/${memberOrderId}`,
+    { action: 'accept' },
+    { cookie: memberCookie }
+  );
+  assert.equal(chefAccept.status, 200, chefAccept.text);
+  assert.equal(chefAccept.body.order.status, 'accepted');
+
+  // 同一个账号在桌二只是顾客：会话里不是大厨，但账号在公司其他后厨仍有权限。
+  const tableTwoLogin = await api(
+    'POST',
+    '/api/auth/redeem',
+    { tableId: tableTwo, code: member.code },
+    { cookie: null }
+  );
+  assert.equal(tableTwoLogin.status, 200, tableTwoLogin.text);
+  const tableTwoCookie = cookieValue(tableTwoLogin.headers, 'xlc_order');
+  assert.equal(tableTwoLogin.body.order.isChef, false);
+  assert.equal(tableTwoLogin.body.order.kitchenAccess, true);
+
+  const tableTwoSession = await api('GET', '/api/auth/session', undefined, {
+    cookie: tableTwoCookie
+  });
+  assert.equal(tableTwoSession.body.order.isChef, false);
+  assert.deepEqual(
+    tableTwoSession.body.kitchen.places.map((place: any) => place.id),
+    [tableOne]
+  );
+
+  // 后厨小票上的用餐照片由同一个登录态读取：主理人能看所有地方，
+  // 只在桌一当大厨的人不能看桌二的照片。
+  const photoUpload = await api(
+    'POST',
+    `/api/orders/${otherOrderId}/photos`,
+    { imageData: dataUrl('image/png', PNG_1X1) },
+    { cookie: tableTwoCookie }
+  );
+  assert.equal(photoUpload.status, 200, photoUpload.text);
+  const otherPhotoUrl = photoUpload.body.order.photos[0].url as string;
+  const managerPhoto = await fetch(`${baseUrl}${otherPhotoUrl}`, {
+    headers: { Cookie: managerCookie }
+  });
+  assert.equal(managerPhoto.status, 200);
+  assert.equal(managerPhoto.headers.get('content-type'), 'image/png');
+  const chefOtherPhoto = await fetch(`${baseUrl}${otherPhotoUrl}`, {
+    headers: { Cookie: memberCookie }
+  });
+  assert.equal(chefOtherPhoto.status, 404);
+
+  // 把桌二从成员的地方里移除：那里的登录状态立刻失效。
+  const removeMembership = await api(
+    'PATCH',
+    `/api/admin/members/${member.id}`,
+    { places: [{ tableId: tableOne, isChef: true }] },
+    { cookie: managerCookie }
+  );
+  assert.equal(removeMembership.status, 200, removeMembership.text);
+  const removedSession = await api('GET', '/api/auth/session', undefined, {
+    cookie: tableTwoCookie
+  });
+  assert.equal(removedSession.body.order, null);
+  assertError(
+    await api('GET', '/api/state', undefined, { cookie: tableTwoCookie }),
+    401,
+    'AUTH_REQUIRED'
+  );
+
+  // 没有加入的地方不能进。
+  assertError(
+    await api(
+      'POST',
+      '/api/auth/redeem',
+      { tableId: 'home', code: member.code },
+      { cookie: null }
+    ),
+    403,
+    'NOT_A_MEMBER'
+  );
+
+  // 停用：旧会话立即失效，专属码也不能再进入。
+  const disable = await api(
+    'PATCH',
+    `/api/admin/members/${member.id}`,
+    { disabled: true },
+    { cookie: managerCookie }
+  );
+  assert.equal(disable.status, 200, disable.text);
+  assert.equal(disable.body.member.disabled, true);
+  assertError(
+    await api('GET', '/api/state', undefined, { cookie: memberCookie }),
+    401,
+    'AUTH_REQUIRED'
+  );
+  assertError(
+    await api(
+      'POST',
+      '/api/auth/redeem',
+      { tableId: tableOne, code: member.code },
+      { cookie: null }
+    ),
+    401,
+    'INVALID_ACCESS_CODE'
+  );
+
+  // 启用后恢复进入，重置专属码后旧码和旧会话都失效。
+  const enable = await api(
+    'PATCH',
+    `/api/admin/members/${member.id}`,
+    { disabled: false },
+    { cookie: managerCookie }
+  );
+  assert.equal(enable.status, 200, enable.text);
+  const reLogin = await api(
+    'POST',
+    '/api/auth/redeem',
+    { tableId: tableOne, code: member.code },
+    { cookie: null }
+  );
+  assert.equal(reLogin.status, 200, reLogin.text);
+  const reLoginCookie = cookieValue(reLogin.headers, 'xlc_order');
+
+  const reset = await api(
+    'POST',
+    `/api/admin/members/${member.id}/reset-code`,
+    undefined,
+    { cookie: managerCookie }
+  );
+  assert.equal(reset.status, 200, reset.text);
+  assert.notEqual(reset.body.member.code, member.code);
+  assertError(
+    await api('GET', '/api/state', undefined, { cookie: reLoginCookie }),
+    401,
+    'AUTH_REQUIRED'
+  );
+  assertError(
+    await api(
+      'POST',
+      '/api/auth/redeem',
+      { tableId: tableOne, code: member.code },
+      { cookie: null }
+    ),
+    401,
+    'INVALID_ACCESS_CODE'
+  );
+  const newCodeLogin = await api(
+    'POST',
+    '/api/auth/redeem',
+    { tableId: tableOne, code: reset.body.member.code },
+    { cookie: null }
+  );
+  assert.equal(newCodeLogin.status, 200, newCodeLogin.text);
+
+  // 删除成员后，不能再登录；历史订单仍保留当时的下单人名字。
+  const remove = await api(
+    'DELETE',
+    `/api/admin/members/${member.id}`,
+    undefined,
+    { cookie: managerCookie }
+  );
+  assert.equal(remove.status, 200, remove.text);
+  assertError(
+    await api(
+      'POST',
+      '/api/auth/redeem',
+      { tableId: tableOne, code: reset.body.member.code },
+      { cookie: null }
+    ),
+    401,
+    'INVALID_ACCESS_CODE'
+  );
+
+  const adminStateAfterDelete = await api('GET', '/api/admin/state');
+  assert.equal(adminStateAfterDelete.status, 200, adminStateAfterDelete.text);
+  const preserved = adminStateAfterDelete.body.orders.find(
+    (order: any) => order.id === memberOrderId
+  );
+  assert.ok(preserved, '历史订单应保留');
+  assert.equal(preserved.orderedByName, '成员测试顾客');
+  assert.equal(preserved.orderedByUserId, undefined);
+
+  const managerAfter = await api('GET', '/api/auth/session', undefined, {
+    cookie: managerCookie
+  });
+  assert.equal(managerAfter.status, 200, managerAfter.text);
+  assert.equal(managerAfter.body.order.userName, '成员测试主理人');
+  assert.equal(managerAfter.body.kitchen.allowed, true);
 });

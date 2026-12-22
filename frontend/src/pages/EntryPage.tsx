@@ -125,7 +125,6 @@ export default function EntryPage({ onEntered }: EntryPageProps) {
           </span>
           <div>
             <strong>HelloKitchen</strong>
-            <span>点菜的地方</span>
           </div>
         </div>
 
@@ -133,7 +132,7 @@ export default function EntryPage({ onEntered }: EntryPageProps) {
 
         {loadingTables ? (
           <p className="entry-status" role="status">
-            正在看看今天有哪些桌子…
+            正在加载…
           </p>
         ) : tablesError ? (
           <div className="entry-status is-error" role="alert">
@@ -148,7 +147,7 @@ export default function EntryPage({ onEntered }: EntryPageProps) {
           </div>
         ) : tables.length === 0 ? (
           <p className="entry-status" role="status">
-            还没有点餐的地方，先去后厨建一个吧。
+            还没有点餐的地方。
           </p>
         ) : (
           <form className="entry-form" onSubmit={handleSubmit}>
@@ -180,7 +179,7 @@ export default function EntryPage({ onEntered }: EntryPageProps) {
             </div>
 
             <label className="entry-label" htmlFor="accessCode">
-              访问码
+              专属码 / 访客码
               {selected ? <span>进入「{selected.name}」</span> : null}
             </label>
             <input
@@ -221,7 +220,7 @@ export default function EntryPage({ onEntered }: EntryPageProps) {
         )}
 
         <div className="entry-footer">
-          <Link to="/kitchen">我是后厨，去管理端</Link>
+          <Link to="/kitchen">后厨管理</Link>
         </div>
       </div>
     </div>

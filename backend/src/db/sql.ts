@@ -35,16 +35,62 @@ CREATE TABLE IF NOT EXISTS access_codes (
 
 CREATE INDEX IF NOT EXISTS access_codes_table_idx ON access_codes(table_id, created_at DESC);
 
-CREATE TABLE IF NOT EXISTS order_sessions (
-  token_hash text PRIMARY KEY,
-  code_id text NOT NULL REFERENCES access_codes(id) ON DELETE CASCADE,
-  table_id text NOT NULL REFERENCES dining_tables(id) ON DELETE CASCADE,
-  role text NOT NULL CHECK (role IN ('member', 'guest')),
+-- 一个人一个账号：用个人专属码进入；身份（点餐 / 后厨）按地方分配。
+CREATE TABLE IF NOT EXISTS users (
+  id text PRIMARY KEY,
+  name text NOT NULL CHECK (char_length(btrim(name)) BETWEEN 1 AND 20),
+  code text NOT NULL UNIQUE CHECK (code ~ '^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$'),
+  is_admin boolean NOT NULL DEFAULT false,
+  disabled_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
-  expires_at timestamptz NOT NULL
+  updated_at timestamptz NOT NULL DEFAULT now()
 );
 
+CREATE UNIQUE INDEX IF NOT EXISTS users_name_key ON users (lower(btrim(name)));
+
+-- 成员与地方的关系。所有成员都可以点餐；is_chef 表示还能进后厨。
+-- 同一个地方可以既当顾客又当大厨；不同地方可有不同身份。
+CREATE TABLE IF NOT EXISTS memberships (
+  user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  table_id text NOT NULL REFERENCES dining_tables(id) ON DELETE CASCADE,
+  is_chef boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, table_id)
+);
+
+CREATE INDEX IF NOT EXISTS memberships_table_idx ON memberships(table_id);
+
+CREATE TABLE IF NOT EXISTS order_sessions (
+  token_hash text PRIMARY KEY,
+  code_id text REFERENCES access_codes(id) ON DELETE CASCADE,
+  table_id text NOT NULL REFERENCES dining_tables(id) ON DELETE CASCADE,
+  role text NOT NULL CHECK (role IN ('member', 'guest')),
+  user_id text REFERENCES users(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  expires_at timestamptz NOT NULL,
+  CONSTRAINT order_sessions_principal_check
+    CHECK ((code_id IS NOT NULL) <> (user_id IS NOT NULL))
+);
+
+-- 旧库升级：点餐会话从“只认访问码”扩展为“可以认人”。
+ALTER TABLE order_sessions ALTER COLUMN code_id DROP NOT NULL;
+ALTER TABLE order_sessions ADD COLUMN IF NOT EXISTS user_id text REFERENCES users(id) ON DELETE CASCADE;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'order_sessions_principal_check'
+      AND conrelid = 'order_sessions'::regclass
+  ) THEN
+    ALTER TABLE order_sessions
+      ADD CONSTRAINT order_sessions_principal_check
+      CHECK ((code_id IS NOT NULL) <> (user_id IS NOT NULL));
+  END IF;
+END $$;
+
 CREATE INDEX IF NOT EXISTS order_sessions_code_idx ON order_sessions(code_id);
+CREATE INDEX IF NOT EXISTS order_sessions_user_idx ON order_sessions(user_id);
 CREATE INDEX IF NOT EXISTS order_sessions_table_idx ON order_sessions(table_id);
 CREATE INDEX IF NOT EXISTS order_sessions_expires_idx ON order_sessions(expires_at);
 
@@ -159,6 +205,25 @@ CREATE TABLE IF NOT EXISTS orders (
 
 CREATE INDEX IF NOT EXISTS orders_created_idx ON orders(created_at DESC, number DESC);
 
+-- 订单记下下单的人。名字做成快照，成员改名或删除后历史订单仍能看出当时是谁点的。
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS created_by_user_id text;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS created_by_name text NOT NULL DEFAULT '';
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'orders_created_by_user_fkey'
+      AND conrelid = 'orders'::regclass
+  ) THEN
+    ALTER TABLE orders
+      ADD CONSTRAINT orders_created_by_user_fkey
+      FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE SET NULL;
+  END IF;
+END $$;
+
+CREATE INDEX IF NOT EXISTS orders_created_by_idx ON orders(created_by_user_id);
+
 -- 旧库升级：订单名称、评分和用餐记录文字。
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS title text NOT NULL DEFAULT '';
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS rating smallint;
@@ -258,7 +323,7 @@ CREATE SEQUENCE IF NOT EXISTS order_number_seq
   CACHE 1;
 `;
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 export async function migrateDatabase(pool: Pool): Promise<void> {
   const client = await pool.connect();

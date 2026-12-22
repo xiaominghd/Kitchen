@@ -131,6 +131,9 @@ export interface Order {
   /** 这一单属于哪个点餐的地方。 */
   tableId: string;
   tableName?: string;
+  /** 下单人的名字快照；旧订单可能没有。 */
+  orderedByName?: string;
+  orderedByUserId?: string;
   items: OrderItem[];
   note: string;
   /** 订单名称，可为空；可由 AI 起名后保存。 */
@@ -342,6 +345,7 @@ export interface AccessTable {
 }
 
 export type AccessCodeKind = 'long' | 'temp';
+export type IdentityCodeKind = AccessCodeKind | 'personal';
 export type OrderRole = 'member' | 'guest';
 
 export interface AccessCodeInfo {
@@ -368,9 +372,17 @@ export interface OrderIdentity {
   tableName: string;
   tableEmoji: string;
   role: OrderRole;
-  codeId: string;
-  codeKind: AccessCodeKind;
+  codeId: string | null;
+  codeKind: IdentityCodeKind;
   codeLabel: string;
+  userId: string | null;
+  userName: string | null;
+  /** 全局主理人：能管理成员、菜单、访问码和所有地方。 */
+  isAdmin: boolean;
+  /** 在当前这个地方同时也是大厨。 */
+  isChef: boolean;
+  /** 这个账号在任意地方可进后厨（或本身是主理人）。 */
+  kitchenAccess: boolean;
   expiresAt: string;
   codeExpiresAt: string | null;
 }
@@ -380,9 +392,51 @@ export interface AdminAuthState {
   authenticated: boolean;
 }
 
+export interface KitchenSession {
+  /** 当前账号能不能进入后厨工作台（主理人、旧管理密码或任一地方的大厨）。 */
+  allowed: boolean;
+  /** 是否拥有主理人级别的管理权限。 */
+  isAdmin: boolean;
+  /** 可处理的地方；主理人为全部，大厨仅自己负责的地方。 */
+  places: AccessTable[];
+}
+
 export interface SessionResponse extends ApiSuccess {
   admin: AdminAuthState;
   order: OrderIdentity | null;
+  kitchen: KitchenSession;
+}
+
+export interface MemberPlace {
+  tableId: string;
+  tableName: string;
+  tableEmoji: string;
+  isChef: boolean;
+}
+
+export interface MemberInfo {
+  id: string;
+  name: string;
+  code: string;
+  isAdmin: boolean;
+  disabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+  places: MemberPlace[];
+}
+
+export interface MemberListResponse extends ApiSuccess {
+  tables: AccessTable[];
+  members: MemberInfo[];
+}
+
+export interface MemberResponse extends ApiSuccess {
+  member: MemberInfo;
+}
+
+export interface MemberPlaceInput {
+  tableId: string;
+  isChef: boolean;
 }
 
 /** 入口页可公开看到的地方列表。 */

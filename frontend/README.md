@@ -4,13 +4,13 @@ React 18 + Vite 6 + TypeScript 5 + React Router 6。只通过相对路径 `/api`
 
 ## 页面
 
-- `/` **入口/点餐页**：没有点餐会话时先显示入口页，选择点餐的地方（餐桌）并输入长期码或临时码；进入后是点餐页：分类、搜索、收藏、已选、备注、开饭时间、活动订单、加菜、开饭庆祝、菜品详情（图片/简介/配料/热量）。菜单标题右侧的“AI 帮我选”打开 AI 推荐；AI 返回后先在弹层显示推荐结果，有活动订单时会标出要加入哪一单，用户确认是否加入或替换已选后才进入确认页。点餐端不展示做法；主屏不再显示历史订单。活动订单卡片提供“写用餐记录/编辑记录”，可以填写订单名称（支持 AI 起名）、1–5 星评分、简短文字和最多 6 张照片。
+- `/` **入口/点餐页**：没有点餐会话时先显示入口页，选择点餐的地方（餐桌）并输入个人专属码或访客临时码；进入后顶部显示“地方 · 成员名”，当前地方有后厨身份或账号是主理人时可以“切到后厨”。点餐页支持分类、搜索、收藏、已选、备注、开饭时间、活动订单、加菜、开饭庆祝、菜品详情（图片/简介/配料/热量）。菜单标题右侧的“AI 帮我选”打开 AI 推荐；AI 返回后先在弹层显示推荐结果，有活动订单时会标出要加入哪一单，用户确认是否加入或替换已选后才进入确认页。点餐端不展示做法；主屏不再显示历史订单。活动订单卡片提供“写用餐记录/编辑记录”，可以填写订单名称（支持 AI 起名）、1–5 星评分、简短文字和最多 6 张照片。
 - `/history` **点过的菜**：完成/取消的历史订单和“照旧来一份”；完成的订单会显示订单名称、评分、文字和照片，并可以继续编辑记录；照旧来一份会把菜放进已选并回到点餐页自动打开确认弹层。同名历史摘要卡已移除，最近一单在“全部记录”中直接展示记录和操作。
-- `/kitchen` **后厨管理**：没有管理密码时先设置，之后登录。包含接单、历史、菜单管理、访问码四个标签；可管理点餐的地方、长期码、临时码和默认时长。接单小票里的菜名旁有可见的“做法”入口，可以点开后厨只读菜品详情（做法、配料、简介、热量），并能从详情进入编辑；关闭或保存编辑后回到详情。菜品表单支持编辑做法，AI 会生成简介、配料、热量和做法。客人写好用餐记录后，后厨可以在小票或历史订单页只读查看订单名称、评分、文字和照片。
+- `/kitchen` **后厨管理**：可用个人专属码从点餐页切进来，也可用旧管理密码登录。主理人和旧管理密码能看到接单、成员、菜谱审核、历史、菜单管理、访问码；普通后厨只看到自己负责地方的接单和历史。成员页可新增/改名、按地方分配“能点餐/后厨”、设为主理人、重置专属码、停用/启用、删除。接单小票显示下单人；菜名旁有“做法”入口，可以点开后厨只读菜品详情，主理人可从详情进入编辑；关闭或保存编辑后回到详情。菜品表单支持编辑做法，AI 会生成简介、配料、热量和做法。客人写好用餐记录后，后厨可以在小票或历史订单页只读查看订单名称、评分、文字和照片。
 - `/test` **展示页**：从旧 `public/` 复制的纯前端演示，保持零 API 请求、不依赖数据库、不含消息管理；生产由 Caddy 映射到 `test.html`。
 - 旧 `#chef`、`#kitchen`、`#/chef`、`#/kitchen` 书签在 `index.html` 中兼容跳转到 `/kitchen`。
 
-点餐会话（长期码/临时码）后厨会话是分开的 Cookie；`SessionProvider` 在启动和收到 401 时重新读取 `/api/auth/session`，据此显示入口页、点餐页或访问码/登录页。
+点餐会话（个人专属码或旧访问码/临时码）和后厨管理密码会话仍是分开的 Cookie；个人主理人/后厨身份跟随点餐会话。`SessionProvider` 在启动和收到 401 时重新读取 `/api/auth/session`（其中包含 `kitchen` 权限信息），据此显示入口页、点餐页、后厨页或登录页。
 
 ## 快速开始
 
@@ -54,22 +54,23 @@ frontend/
     lib/api.ts               typed fetch 封装与接口集合（含 Cookie 会话）
     lib/sse.ts               EventSource 订阅、重连、清理
     lib/freshness.ts         按 serverTime 拒绝旧响应的工具
-    lib/clipboard.ts         复制访问码（含非 HTTPS 兜底）
+    lib/clipboard.ts         复制访问码/专属码（含非 HTTPS 兜底）
     hooks/useServerEvents.ts React SSE Hook
     components/PhotoWithRetry.tsx 受保护用餐照片与失败重试
-    pages/EntryPage.tsx      选地方 + 输入访问码
-    pages/AdminAuthPage.tsx  后厨管理密码设置/登录
-    pages/OrderPage.tsx      点餐页入口
+    pages/EntryPage.tsx      选地方 + 输入个人专属码/访客码
+    pages/AdminAuthPage.tsx  后厨管理密码设置/登录（恢复入口）
+    pages/OrderPage.tsx      点餐页入口（含身份显示和切到后厨）
     pages/HistoryPage.tsx    点过的菜子页
     pages/order/             点餐页组件（含 MealRecordSheet、邀请临时码弹层）
-    pages/KitchenPage.tsx    接单/菜单管理入口
-    pages/kitchen/           后厨组件（含 AccessPanel、HistoryPanel、KitchenOrderRecordSheet）
+    pages/KitchenPage.tsx    接单/成员/菜单管理入口
+    pages/kitchen/           后厨组件（含 MemberPanel、AccessPanel、HistoryPanel、KitchenOrderRecordSheet）
     styles/tokens.css        共享变量
     styles/base.css          共享重置/基础控件
     styles/order.css         点餐页与历史子页样式
     styles/kitchen.css       接单页样式
     styles/access.css        入口/后厨登录样式
     styles/access-panel.css  后厨访问码管理样式
+    styles/members-panel.css 后厨成员管理样式
     styles/legacy/           从 v2 复制的样式存档
 ```
 
@@ -80,12 +81,13 @@ frontend/
 - 菜单：`getMenu`、`getKitchenDish`、`createDish`、`updateDish`、`deleteDish`、`createCategory`、`updateCategory`、`deleteCategory`
 - 订单：`getState`、`createOrder`、`addOrderItems`、`updateOrder`、`clearOrderHistory`；用餐记录用 `updateOrderRecord`、`addOrderPhoto`、`deleteOrderPhoto`、`suggestOrderTitle`；后厨用 `getAdminState`、`updateAdminOrder`
 - 入口与权限：`getSession`、`getEntryTables`、`redeemCode`、`adminSetup`、`adminLogin`、`logout`
+- 成员：`getMembers`、`createMember`、`updateMember`、`resetMemberCode`、`deleteMember`
 - 访问码：`getAccessOverview`、`createAccessTable`、`updateAccessTable`、`deleteAccessTable`、`updateAccessSettings`、`createAccessCode`、`deleteAccessCode`、`getMyCodes`、`createMyCode`、`deleteMyCode`
 - 健康检查 / AI / 通知状态：`getHealth`、`getAiStatus`、`generateDishDetails`、`recommendDishes`；订单名称建议用 `suggestOrderTitle`
 - AI 帮我选：`recommendDishes(requirements, { signal })` 会校验返回的 `summary` / `recommendations` 结构，缺字段按 `BAD_RESPONSE` 处理
 - 兜底：`apiRequest<T>(path, { method, body, signal })`
 
-后厨页的 SSE 使用 `/api/admin/events`（看全部订单），点餐页使用 `/api/events`（仅本桌订单）。请求默认带 `credentials: 'same-origin'`；401 会触发 `xlc:unauthorized` 事件让入口层重新读会话（访问码错误和管理密码错误除外）。
+后厨页的 SSE 使用 `/api/admin/events`（主理人看全部，按地方的后厨只看自己负责的地方），点餐页使用 `/api/events`（仅本桌订单）。请求默认带 `credentials: 'same-origin'`；401 会触发 `xlc:unauthorized` 事件让入口层重新读会话（访问码错误和管理密码错误除外）。
 
 注意：
 
@@ -115,7 +117,7 @@ frontend/
 ## 构建镜像
 
 ```bash
-docker build -t xiaoliangkou-web:v4.0.1 .
+docker build -t xiaoliangkou-web:v4.9.0 .
 ```
 
 运行时是 `caddy:2-alpine`，静态产物位于 `/srv`，Caddyfile 位于 `/etc/caddy/Caddyfile`。

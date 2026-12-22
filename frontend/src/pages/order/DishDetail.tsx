@@ -57,6 +57,7 @@ export default function DishDetail({
         ref={panelRef}
         data-testid="dish-detail"
       >
+        <div className="sheet-grip dish-detail-grip" aria-hidden="true" />
         <button
           className="icon-btn dish-detail-close"
           type="button"

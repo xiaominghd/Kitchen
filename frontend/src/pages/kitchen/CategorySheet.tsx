@@ -162,7 +162,7 @@ export function CategorySheet({ category, onClose, onSaved, onSyncMenu }: Catego
                 maxLength={MAX_CATEGORY_NAME}
                 required
                 autoComplete="off"
-                placeholder="比如：下饭菜"
+                placeholder=""
                 value={name}
                 onChange={(event) => setName(event.target.value)}
                 disabled={submitting}

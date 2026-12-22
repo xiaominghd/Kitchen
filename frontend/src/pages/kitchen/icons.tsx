@@ -22,6 +22,7 @@ export type IconName =
   | 'inbox'
   | 'camera'
   | 'key'
+  | 'users'
   | 'logout'
   | 'up'
   | 'down'
@@ -142,6 +143,14 @@ function iconPaths(name: IconName): ReactNode {
         <>
           <circle cx="8" cy="12" r="3.5" />
           <path d="M11.5 12H21M17 12v3.5M20 12v2.5" />
+        </>
+      );
+    case 'users':
+      return (
+        <>
+          <circle cx="9" cy="8.5" r="3" />
+          <path d="M3.8 19c.4-3 2.4-4.8 5.2-4.8s4.8 1.8 5.2 4.8" />
+          <path d="M15.4 6.1a2.9 2.9 0 0 1 0 5.6M16.4 14.6c2 .5 3.4 2 3.8 4.4" />
         </>
       );
     case 'logout':

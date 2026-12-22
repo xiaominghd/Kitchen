@@ -1,6 +1,8 @@
 # HelloKitchen 安卓壳（Expo）
 
-把现有 HelloKitchen v4.8.1 H5 装进一个安卓 App 壳：页面、SSE 实时更新、Cookie 会话、AI、用餐照片上传都继续走线上 Web，不复制后端。
+把现有 HelloKitchen v4.9.0 H5 装进一个安卓 App 壳：页面、SSE 实时更新、Cookie 会话、AI、用餐照片上传、成员账号和身份切换都继续走线上 Web，不复制后端。
+
+> v4.9.0 的成员、个人专属码和“点餐/后厨”身份切换都在 H5 里，壳不需要新增原生代码。更新线上后端和网页后，用 Expo Go 重新打开即可，不需要打包 APK。
 
 当前加载地址：
 
@@ -68,18 +70,18 @@ APK 的正式签名不要提交进 Git。只给两个人用可以直接安装签
 ## 当前行为
 
 - App 只有一个 WebView，打开后加载上面的 `appUrl`；
-- Android 返回键优先在 WebView 历史里后退，没有历史时退出 App；
+- Android 返回键优先关闭 H5 打开的最上层弹层；没有弹层时在 WebView 历史里后退，没有历史时退出 App；
 - 外站链接用系统浏览器打开；
 - 首次打开显示品牌加载页；网络失败显示重试页；
-- 键盘弹出时通过 `KeyboardAvoidingView` 缩小 WebView；SDK 58 的 Android 默认 edge-to-edge，系统不会自动缩窗口，入口访问码和邀请朋友表单都靠这一层避免被键盘遮挡；H5 的 viewport 同时加了 `interactive-widget=resizes-content`；
+- 键盘弹出时通过 `KeyboardAvoidingView` 缩小 WebView；SDK 58 的 Android 默认 edge-to-edge，系统不会自动缩窗口，入口专属码和邀请朋友表单都靠这一层避免被键盘遮挡；H5 的 viewport 同时加了 `interactive-widget=resizes-content`；
 - 每次重新加载项目都会用 `/?launch=<时间戳>` 打开 H5，并设置 `cacheEnabled={false}`；生产 Caddy 也会给静态页面返回 `Cache-Control: no-store`，避免线上更新后 WebView 继续显示旧页面；
 - 照片上传走 WebView 的文件选择器（`react-native-webview` 在 Android 上实现了 `onShowFileChooser`）；
-- 登录、厨房、访问码、用餐记录等全部由远程 H5 处理，壳不保存任何业务数据；
+- 登录、成员、厨房、访问码、用餐记录等全部由远程 H5 处理，壳不保存任何业务数据；
 - PushPlus 通知仍然发到微信，没有接入 App 内推送。
 
 ## 已知限制 / 下一步
 
-- H5 里的弹层没有接入 Android 返回键：返回键当前只操作 WebView 历史，不能先关闭打开中的弹层；需要的话可以在壳和 H5 之间加消息桥。
+- Android 返回键已经通过壳和 H5 的消息桥优先关闭弹层（v4.8.2）；Expo Go 里需要线上 H5 也更新到带该桥接的版本才会生效，尚未做正式包真机验收。
 - App 依赖远程 H5；服务器不可达时只能显示重试页，没有离线页面。
 - 当前没有 App 内推送；以后需要时再接入 Expo Notifications 或厂商推送。
 - `cn.ghfspark.hellokitchen` 是当前包名，正式上架前可以按需要修改；包名确定后不要随意更换。

@@ -35,15 +35,6 @@ export function ReviewPanel({
   const visible = view === 'pending' ? pending : processed;
   const refreshing = loading && submissions.length > 0;
 
-  let summary = '';
-  if (submissions.length === 0) {
-    summary = '还没有人分享菜谱。';
-  } else if (pending.length > 0) {
-    summary = `${pending.length} 道菜等你看，审核上架后才会出现在菜单。`;
-  } else {
-    summary = '分享的菜谱都已经处理过了。';
-  }
-
   return (
     <section
       id="panelReview"
@@ -57,7 +48,6 @@ export function ReviewPanel({
         <header className="k-menu-intro">
           <div>
             <h2>菜谱审核</h2>
-            <p>{summary}</p>
           </div>
           <button
             className="k-btn k-btn-ghost k-btn-sm"
@@ -91,11 +81,6 @@ export function ReviewPanel({
               <h2 id="reviewListTitle">
                 {view === 'pending' ? '待审核' : '已处理'}
               </h2>
-              <p>
-                {view === 'pending'
-                  ? '打开后可以看完整菜谱，编辑食材、做法和分类，再上架。'
-                  : '已上架或退回的分享会留在这里。'}
-              </p>
             </div>
           </div>
 
@@ -139,11 +124,6 @@ export function ReviewPanel({
               <h3>
                 {view === 'pending' ? '暂时没有待审核的菜谱' : '还没有处理过的分享'}
               </h3>
-              <p>
-                {view === 'pending'
-                  ? '点餐端把链接发过来后，会先出现在这里。'
-                  : '审核上架或退回后，记录会放到这里。'}
-              </p>
             </div>
           ) : (
             <div className="k-review-grid">

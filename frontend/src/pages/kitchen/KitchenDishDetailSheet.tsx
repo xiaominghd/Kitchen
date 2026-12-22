@@ -11,6 +11,8 @@ export interface KitchenDishDetailSheetProps {
   categories: Category[];
   onClose: () => void;
   onEdit: (dish: KitchenDish) => void;
+  /** 只有主理人能编辑菜品；普通后厨只看做法。 */
+  canEdit?: boolean;
 }
 
 /** 后厨只读菜品详情：做法、配料、简介和热量；点餐端不显示这些内容。 */
@@ -19,7 +21,8 @@ export function KitchenDishDetailSheet({
   fallbackName,
   categories,
   onClose,
-  onEdit
+  onEdit,
+  canEdit = true
 }: KitchenDishDetailSheetProps) {
   const overlayRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -190,7 +193,7 @@ export function KitchenDishDetailSheet({
         </div>
 
         <div className="k-sheet-foot">
-          {dish ? (
+          {dish && canEdit ? (
             <button
               className="k-btn k-btn-primary"
               type="button"

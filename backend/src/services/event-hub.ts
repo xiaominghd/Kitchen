@@ -17,8 +17,8 @@ class SseConnection {
   private readonly res: Response;
   private readonly hub: EventHub;
   private readonly heartbeatMs: number;
-  /** 点餐方连接只看自己这个地方的订单；管理端为 null，查看全部。 */
-  private readonly tableId: string | null;
+  /** 只接收这些地方的订单；null 表示全部（主理人/旧管理密码）。 */
+  private readonly tableIds: string[] | null;
   private readonly queue: QueuedEvent[] = [];
   private ready = false;
   private closed = false;
@@ -29,13 +29,13 @@ class SseConnection {
     res: Response,
     hub: EventHub,
     heartbeatMs: number,
-    tableId: string | null
+    tableIds: string[] | null
   ) {
     this.req = req;
     this.res = res;
     this.hub = hub;
     this.heartbeatMs = heartbeatMs;
-    this.tableId = tableId;
+    this.tableIds = tableIds;
 
     res.status(200);
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -85,7 +85,7 @@ class SseConnection {
   }
 
   private scopePayload(event: SseEventName, payload: unknown): unknown {
-    if (this.tableId === null || event !== 'orders') return payload;
+    if (this.tableIds === null || event !== 'orders') return payload;
     if (!payload || typeof payload !== 'object' || !('orders' in payload)) return payload;
     const data = payload as { orders?: unknown; serverTime?: unknown };
     if (!Array.isArray(data.orders)) return payload;
@@ -95,7 +95,7 @@ class SseConnection {
         (order) =>
           Boolean(order) &&
           typeof order === 'object' &&
-          (order as { tableId?: unknown }).tableId === this.tableId
+          this.tableIds!.includes(String((order as { tableId?: unknown }).tableId ?? ''))
       )
     };
   }
@@ -137,13 +137,17 @@ export class EventHub {
     this.heartbeatMs = options.heartbeatMs ?? 25000;
   }
 
-  register(req: Request, res: Response, scope: { tableId?: string | null } = {}): SseConnection {
+  register(
+    req: Request,
+    res: Response,
+    scope: { tableIds?: string[] | null } = {}
+  ): SseConnection {
     const connection = new SseConnection(
       req,
       res,
       this,
       this.heartbeatMs,
-      scope.tableId ?? null
+      Array.isArray(scope.tableIds) ? scope.tableIds : null
     );
     this.clients.add(connection);
     return connection;

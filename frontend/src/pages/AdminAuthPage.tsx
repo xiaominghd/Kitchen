@@ -61,7 +61,6 @@ export default function AdminAuthPage({ mode, onDone }: AdminAuthPageProps) {
           </span>
           <div>
             <strong>HelloKitchen</strong>
-            <span>后厨管理</span>
           </div>
         </div>
 

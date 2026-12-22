@@ -25,6 +25,8 @@ export interface HistoryPanelProps {
   askConfirm: (options: ConfirmOptions) => Promise<boolean>;
   pushToast: (message: string, type?: ToastType) => void;
   onOpenRecord: (order: Order) => void;
+  /** 只有主理人能清空历史；普通后厨只读历史。 */
+  canClearHistory?: boolean;
 }
 
 /** 历史订单：从接单主屏挪到独立标签页，接单时只看见现在的这一单 / 几单。 */
@@ -36,7 +38,8 @@ export function HistoryPanel({
   onSyncAll,
   askConfirm,
   pushToast,
-  onOpenRecord
+  onOpenRecord,
+  canClearHistory = true
 }: HistoryPanelProps) {
   const ordersRef = useRef(orders);
   ordersRef.current = orders;
@@ -147,16 +150,18 @@ export function HistoryPanel({
               >
                 {refreshing ? '刷新中…' : '刷新'}
               </button>
-              <button
-                className="k-text-btn k-text-btn-danger"
-                type="button"
-                onClick={() => void askClearHistory()}
-                data-action="clear-history"
-                data-testid="clear-history"
-                disabled={anyBusy || historyOrders.length === 0}
-              >
-                {historyBusy ? '清空中…' : '清空历史'}
-              </button>
+              {canClearHistory ? (
+                <button
+                  className="k-text-btn k-text-btn-danger"
+                  type="button"
+                  onClick={() => void askClearHistory()}
+                  data-action="clear-history"
+                  data-testid="clear-history"
+                  disabled={anyBusy || historyOrders.length === 0}
+                >
+                  {historyBusy ? '清空中…' : '清空历史'}
+                </button>
+              ) : null}
             </div>
           </div>
 
@@ -181,6 +186,9 @@ export function HistoryPanel({
 
                 const extraParts: string[] = [];
                 if (order.tableName) extraParts.push(order.tableName);
+                if (order.orderedByName) {
+                  extraParts.push(`${order.orderedByName} 点的`);
+                }
                 if (order.status === 'cancelled') {
                   if (order.cancelledBy === 'chef') extraParts.push('后厨取消');
                   else if (order.cancelledBy === 'customer') {
@@ -228,11 +236,7 @@ export function HistoryPanel({
                   </div>
                 );
               })
-            ) : (
-              <div className="k-history-empty">
-                已经开饭或取消的订单会显示在这里。
-              </div>
-            )}
+            ) : null}
           </div>
         </section>
       </div>

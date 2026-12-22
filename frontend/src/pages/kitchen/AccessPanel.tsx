@@ -386,7 +386,7 @@ export function AccessPanel({
                 type="text"
                 value={newTableName}
                 maxLength={20}
-                placeholder="例如：爸妈家"
+                placeholder=""
                 onChange={(event) => setNewTableName(event.target.value)}
                 aria-label="新地方的名称"
               />

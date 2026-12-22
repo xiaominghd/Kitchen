@@ -3,6 +3,7 @@ import type { KeyboardEvent as ReactKeyboardEvent, RefObject } from 'react';
 import { Link } from 'react-router-dom';
 import '../styles/kitchen.css';
 import { useServerEvents } from '../hooks/useServerEvents';
+import { useHorizontalSwipe } from '../hooks/useHorizontalSwipe';
 import { ADMIN_API_EVENTS_URL, api } from '../lib/api';
 import { isStaleServerTime, serverTimeMs } from '../lib/freshness';
 import type {
@@ -28,6 +29,7 @@ import {
 } from './kitchen/format';
 import { useToasts } from './kitchen/hooks';
 import { BrandMark, Icon } from './kitchen/icons';
+import { MemberPanel } from './kitchen/MemberPanel';
 import { MenuPanel } from './kitchen/MenuPanel';
 import { OrdersPanel } from './kitchen/OrdersPanel';
 import { ReviewPanel } from './kitchen/ReviewPanel';
@@ -68,11 +70,30 @@ function useDocumentTitle(pendingCount: number, activeCount: number): void {
 
 export interface KitchenPageProps {
   onLogout: () => Promise<void> | void;
+  /** 主理人或旧管理密码：能管理菜单、成员、访问码和菜谱审核。 */
+  canManage: boolean;
+  /** 当前账号的名字；旧管理密码登录时为 null。 */
+  viewerName: string | null;
+  /** 当前是否保留着点餐身份。旧管理密码登录时为 false。 */
+  hasOrderSession: boolean;
 }
 
-const KITCHEN_TABS: KitchenTab[] = ['orders', 'review', 'history', 'menu', 'access'];
+const ALL_KITCHEN_TABS: KitchenTab[] = [
+  'orders',
+  'members',
+  'review',
+  'history',
+  'menu',
+  'access'
+];
+const CHEF_KITCHEN_TABS: KitchenTab[] = ['orders', 'history'];
 
-export default function KitchenPage({ onLogout }: KitchenPageProps) {
+export default function KitchenPage({
+  onLogout,
+  canManage,
+  viewerName,
+  hasOrderSession
+}: KitchenPageProps) {
   const { toasts, pushToast } = useToasts();
 
   const [orders, setOrders] = useState<Order[]>([]);
@@ -85,6 +106,7 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
   const [dishSubmission, setDishSubmission] =
     useState<RecipeSubmission | null>(null);
   const [tab, setTab] = useState<KitchenTab>('orders');
+  const [tabMotion, setTabMotion] = useState<'next' | 'prev' | null>(null);
   const [bootState, setBootState] = useState<BootState>('loading');
   const [bootError, setBootError] = useState('');
   const [booted, setBooted] = useState(false);
@@ -120,7 +142,15 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
   const tabReviewRef = useRef<HTMLButtonElement>(null);
   const tabHistoryRef = useRef<HTMLButtonElement>(null);
   const tabMenuRef = useRef<HTMLButtonElement>(null);
+  const tabMembersRef = useRef<HTMLButtonElement>(null);
   const tabAccessRef = useRef<HTMLButtonElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
+  const availableTabs = canManage ? ALL_KITCHEN_TABS : CHEF_KITCHEN_TABS;
+  const orderEntryLabel = hasOrderSession ? '切到点餐' : '去点餐入口';
+
+  useEffect(() => {
+    if (!availableTabs.includes(tab)) setTab('orders');
+  }, [availableTabs, tab]);
 
   const applyOrders = useCallback(
     (nextOrders: Order[], source: OrdersSource, serverTime?: string) => {
@@ -304,19 +334,19 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
   }, [boot]);
 
   useEffect(() => {
-    if (!booted) return undefined;
+    if (!booted || !canManage) return undefined;
     void loadRecipeSubmissions();
     return undefined;
-  }, [booted, loadRecipeSubmissions]);
+  }, [booted, canManage, loadRecipeSubmissions]);
 
   useEffect(() => {
-    if (!booted) return undefined;
+    if (!booted || !canManage) return undefined;
     const timer = window.setInterval(() => {
       if (document.hidden) return;
       void loadRecipeSubmissions({ silent: true });
     }, 15000);
     return () => window.clearInterval(timer);
-  }, [booted, loadRecipeSubmissions]);
+  }, [booted, canManage, loadRecipeSubmissions]);
 
   const connection = useServerEvents({
     enabled: booted,
@@ -384,11 +414,12 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
   }, []);
 
   useEffect(() => {
+    if (!canManage) return undefined;
     void loadAiStatus();
     return () => {
       aiTokenRef.current += 1;
     };
-  }, [loadAiStatus]);
+  }, [canManage, loadAiStatus]);
 
   const handleRefreshAiStatus = useCallback(() => {
     void loadAiStatus();
@@ -467,29 +498,70 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
 
   const selectTab = (next: KitchenTab) => {
     if (tab === next) return;
+    const currentIndex = availableTabs.indexOf(tab);
+    const nextIndex = availableTabs.indexOf(next);
+    if (nextIndex === -1) return;
     setTab(next);
+    setTabMotion(nextIndex > currentIndex ? 'next' : 'prev');
     if (next === 'review') {
       void loadRecipeSubmissions({ silent: recipeSubmissions.length > 0 });
     }
     try {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.scrollTo({ top: 0, behavior: 'auto' });
     } catch {
       // 忽略个别环境不支持带参数 scrollTo 的情况。
     }
+    window.requestAnimationFrame(() => {
+      const button = document.querySelector<HTMLButtonElement>(
+        `.k-tab[data-tab="${next}"]`
+      );
+      if (!button) return;
+      const reduceMotion = window.matchMedia(
+        '(prefers-reduced-motion: reduce)'
+      ).matches;
+      button.scrollIntoView({
+        inline: 'center',
+        block: 'nearest',
+        behavior: reduceMotion ? 'auto' : 'smooth'
+      });
+    });
   };
+
+  const swipeTab = (delta: 1 | -1) => {
+    const currentIndex = availableTabs.indexOf(tab);
+    const nextIndex = Math.min(
+      availableTabs.length - 1,
+      Math.max(0, currentIndex + delta)
+    );
+    if (nextIndex === currentIndex) return;
+    selectTab(availableTabs[nextIndex]);
+  };
+
+  useHorizontalSwipe({
+    ref: mainRef,
+    enabled: booted,
+    onSwipeLeft: () => swipeTab(1),
+    onSwipeRight: () => swipeTab(-1)
+  });
+
+  useEffect(() => {
+    if (!tabMotion) return undefined;
+    const timer = window.setTimeout(() => setTabMotion(null), 280);
+    return () => window.clearTimeout(timer);
+  }, [tabMotion]);
 
   const handleTabKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
-    const currentIndex = KITCHEN_TABS.indexOf(tab);
+    const currentIndex = availableTabs.indexOf(tab);
     let next: KitchenTab;
-    if (event.key === 'Home') next = KITCHEN_TABS[0];
-    else if (event.key === 'End') next = KITCHEN_TABS[KITCHEN_TABS.length - 1];
+    if (event.key === 'Home') next = availableTabs[0];
+    else if (event.key === 'End') next = availableTabs[availableTabs.length - 1];
     else {
       const delta = event.key === 'ArrowRight' ? 1 : -1;
       next =
-        KITCHEN_TABS[
-          (currentIndex + delta + KITCHEN_TABS.length) % KITCHEN_TABS.length
+        availableTabs[
+          (currentIndex + delta + availableTabs.length) % availableTabs.length
         ];
     }
     selectTab(next);
@@ -498,6 +570,7 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
       review: tabReviewRef,
       history: tabHistoryRef,
       menu: tabMenuRef,
+      members: tabMembersRef,
       access: tabAccessRef
     };
     refs[next].current?.focus();
@@ -686,7 +759,11 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
             </span>
             <span className="k-brand-copy">
               <strong>HelloKitchen</strong>
-              <small>后厨操作台</small>
+              {viewerName ? (
+                <small>
+                  {`${viewerName} · ${canManage ? '主理人' : '后厨'}`}
+                </small>
+              ) : null}
             </span>
           </Link>
 
@@ -702,8 +779,13 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
               <i className="k-connection-dot" aria-hidden="true" />
               <span>{connectionText}</span>
             </span>
-            <Link className="k-order-link" to="/" data-testid="go-order-page">
-              去点餐页
+            <Link
+              className="k-order-link"
+              to="/"
+              state={{ enterFrom: 'left' }}
+              data-testid="go-order-page"
+            >
+              {orderEntryLabel}
               <Icon name="arrowRight" />
             </Link>
             <button
@@ -712,7 +794,7 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
               onClick={() => void onLogout()}
               data-testid="admin-logout"
             >
-              退出后厨
+              退出登录
             </button>
           </div>
         </div>
@@ -763,28 +845,49 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
               </span>
             ) : null}
           </button>
-          <button
-            className={`k-tab${tab === 'review' ? ' is-active' : ''}`}
-            type="button"
-            id="tabReview"
-            role="tab"
-            aria-selected={tab === 'review'}
-            aria-controls="panelReview"
-            tabIndex={tab === 'review' ? 0 : -1}
-            data-tab="review"
-            data-testid="tab-review"
-            ref={tabReviewRef}
-            onClick={() => selectTab('review')}
-            onKeyDown={handleTabKeyDown}
-          >
-            <Icon name="inbox" />
-            <span>菜谱审核</span>
-            {pendingRecipeCount > 0 ? (
-              <span className="k-tab-badge" data-testid="review-badge">
-                {pendingRecipeCount}
-              </span>
-            ) : null}
-          </button>
+          {canManage ? (
+            <button
+              className={`k-tab${tab === 'members' ? ' is-active' : ''}`}
+              type="button"
+              id="tabMembers"
+              role="tab"
+              aria-selected={tab === 'members'}
+              aria-controls="panelMembers"
+              tabIndex={tab === 'members' ? 0 : -1}
+              data-tab="members"
+              data-testid="tab-members"
+              ref={tabMembersRef}
+              onClick={() => selectTab('members')}
+              onKeyDown={handleTabKeyDown}
+            >
+              <Icon name="users" />
+              <span>成员</span>
+            </button>
+          ) : null}
+          {canManage ? (
+            <button
+              className={`k-tab${tab === 'review' ? ' is-active' : ''}`}
+              type="button"
+              id="tabReview"
+              role="tab"
+              aria-selected={tab === 'review'}
+              aria-controls="panelReview"
+              tabIndex={tab === 'review' ? 0 : -1}
+              data-tab="review"
+              data-testid="tab-review"
+              ref={tabReviewRef}
+              onClick={() => selectTab('review')}
+              onKeyDown={handleTabKeyDown}
+            >
+              <Icon name="inbox" />
+              <span>菜谱审核</span>
+              {pendingRecipeCount > 0 ? (
+                <span className="k-tab-badge" data-testid="review-badge">
+                  {pendingRecipeCount}
+                </span>
+              ) : null}
+            </button>
+          ) : null}
           <button
             className={`k-tab${tab === 'history' ? ' is-active' : ''}`}
             type="button"
@@ -802,44 +905,52 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
             <Icon name="clock" />
             <span>历史</span>
           </button>
-          <button
-            className={`k-tab${tab === 'menu' ? ' is-active' : ''}`}
-            type="button"
-            id="tabMenu"
-            role="tab"
-            aria-selected={tab === 'menu'}
-            aria-controls="panelMenu"
-            tabIndex={tab === 'menu' ? 0 : -1}
-            data-tab="menu"
-            data-testid="tab-menu"
-            ref={tabMenuRef}
-            onClick={() => selectTab('menu')}
-            onKeyDown={handleTabKeyDown}
-          >
-            <Icon name="book" />
-            <span>菜单管理</span>
-          </button>
-          <button
-            className={`k-tab${tab === 'access' ? ' is-active' : ''}`}
-            type="button"
-            id="tabAccess"
-            role="tab"
-            aria-selected={tab === 'access'}
-            aria-controls="panelAccess"
-            tabIndex={tab === 'access' ? 0 : -1}
-            data-tab="access"
-            data-testid="tab-access"
-            ref={tabAccessRef}
-            onClick={() => selectTab('access')}
-            onKeyDown={handleTabKeyDown}
-          >
-            <Icon name="key" />
-            <span>访问码</span>
-          </button>
+          {canManage ? (
+            <>
+              <button
+                className={`k-tab${tab === 'menu' ? ' is-active' : ''}`}
+                type="button"
+                id="tabMenu"
+                role="tab"
+                aria-selected={tab === 'menu'}
+                aria-controls="panelMenu"
+                tabIndex={tab === 'menu' ? 0 : -1}
+                data-tab="menu"
+                data-testid="tab-menu"
+                ref={tabMenuRef}
+                onClick={() => selectTab('menu')}
+                onKeyDown={handleTabKeyDown}
+              >
+                <Icon name="book" />
+                <span>菜单管理</span>
+              </button>
+              <button
+                className={`k-tab${tab === 'access' ? ' is-active' : ''}`}
+                type="button"
+                id="tabAccess"
+                role="tab"
+                aria-selected={tab === 'access'}
+                aria-controls="panelAccess"
+                tabIndex={tab === 'access' ? 0 : -1}
+                data-tab="access"
+                data-testid="tab-access"
+                ref={tabAccessRef}
+                onClick={() => selectTab('access')}
+                onKeyDown={handleTabKeyDown}
+              >
+                <Icon name="key" />
+                <span>访问码</span>
+              </button>
+            </>
+          ) : null}
         </div>
       </nav>
 
-      <main id="main" className="k-main">
+      <main
+        id="main"
+        className={`k-main${tabMotion ? ` k-tab-enter-${tabMotion}` : ''}`}
+        ref={mainRef}
+      >
         <h1 className="k-sr-only">HelloKitchen后厨操作台</h1>
 
         {showReconnectBanner ? (
@@ -911,20 +1022,22 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
               onSyncAll={syncAll}
               askConfirm={askConfirm}
               pushToast={pushToast}
-              onGoMenu={() => selectTab('menu')}
+              onGoMenu={canManage ? () => selectTab('menu') : undefined}
               onOpenDish={(dishId, name) => setDishDetail({ dishId, name })}
               onOpenRecord={(order) => setRecordOrderId(order.id)}
             />
-            <ReviewPanel
-              submissions={recipeSubmissions}
-              hidden={tab !== 'review'}
-              loading={submissionsLoading}
-              error={submissionsError}
-              onRefresh={() =>
-                void loadRecipeSubmissions({ silent: recipeSubmissions.length > 0 })
-              }
-              onReview={openReviewSubmission}
-            />
+            {canManage ? (
+              <ReviewPanel
+                submissions={recipeSubmissions}
+                hidden={tab !== 'review'}
+                loading={submissionsLoading}
+                error={submissionsError}
+                onRefresh={() =>
+                  void loadRecipeSubmissions({ silent: recipeSubmissions.length > 0 })
+                }
+                onReview={openReviewSubmission}
+              />
+            ) : null}
             <HistoryPanel
               orders={orders}
               hidden={tab !== 'history'}
@@ -934,41 +1047,51 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
               askConfirm={askConfirm}
               pushToast={pushToast}
               onOpenRecord={(order) => setRecordOrderId(order.id)}
+              canClearHistory={canManage}
             />
-            <MenuPanel
-              menu={menu}
-              hidden={tab !== 'menu'}
-              onMenuApplied={applyMenu}
-              onSyncMenu={handleSyncMenu}
-              askConfirm={askConfirm}
-              pushToast={pushToast}
-              onAddDish={() => {
-                setReturnDishDetail(null);
-                void openDishSheet(null);
-              }}
-              onEditDish={(dish) => {
-                setReturnDishDetail(null);
-                void openDishSheet(dish);
-              }}
-              onAddCategory={() => openCategorySheet(null)}
-              onEditCategory={(category) => openCategorySheet(category)}
-            />
-            <AccessPanel
-              hidden={tab !== 'access'}
-              askConfirm={askConfirm}
-              pushToast={pushToast}
-            />
+            {canManage ? (
+              <>
+                <MenuPanel
+                  menu={menu}
+                  hidden={tab !== 'menu'}
+                  onMenuApplied={applyMenu}
+                  onSyncMenu={handleSyncMenu}
+                  askConfirm={askConfirm}
+                  pushToast={pushToast}
+                  onAddDish={() => {
+                    setReturnDishDetail(null);
+                    void openDishSheet(null);
+                  }}
+                  onEditDish={(dish) => {
+                    setReturnDishDetail(null);
+                    void openDishSheet(dish);
+                  }}
+                  onAddCategory={() => openCategorySheet(null)}
+                  onEditCategory={(category) => openCategorySheet(category)}
+                />
+                <MemberPanel
+                  hidden={tab !== 'members'}
+                  askConfirm={askConfirm}
+                  pushToast={pushToast}
+                />
+                <AccessPanel
+                  hidden={tab !== 'access'}
+                  askConfirm={askConfirm}
+                  pushToast={pushToast}
+                />
+              </>
+            ) : null}
           </>
         )}
       </main>
 
       <footer className="k-footer">
-        <span>HelloKitchen · 后厨操作台</span>
-        <span className="k-footer-dot" aria-hidden="true">
-          ·
-        </span>
-        <Link to="/" data-testid="footer-order-link">
-          去点餐页
+        <Link
+          to="/"
+          state={{ enterFrom: 'left' }}
+          data-testid="footer-order-link"
+        >
+          {orderEntryLabel}
         </Link>
       </footer>
 
@@ -1008,6 +1131,7 @@ export default function KitchenPage({ onLogout }: KitchenPageProps) {
         <KitchenDishDetailSheet
           dishId={dishDetail.dishId}
           fallbackName={dishDetail.name}
+          canEdit={canManage}
           categories={menu.categories}
           onClose={() => setDishDetail(null)}
           onEdit={(dish) => {

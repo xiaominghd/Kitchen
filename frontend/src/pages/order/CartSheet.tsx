@@ -13,6 +13,73 @@ import {
 import { AiMark, Icon } from './Icons';
 import { useModalLayer } from './useModalLayer';
 
+const SWIPE_SLOP = 12;
+const SWIPE_RATIO = 1.4;
+const SWIPE_VELOCITY = 0.55;
+const SWIPE_PROJECT_MS = 120;
+
+interface SwipeSample {
+  x: number;
+  y: number;
+  t: number;
+}
+
+function nearestVerticalScroller(
+  target: Element,
+  panel: HTMLElement | null
+): HTMLElement | null {
+  if (!panel) return null;
+  let element: Element | null = target;
+  while (element && element !== panel.parentElement) {
+    const style = window.getComputedStyle(element);
+    if (
+      (style.overflowY === 'auto' || style.overflowY === 'scroll') &&
+      element.scrollHeight > element.clientHeight + 4
+    ) {
+      return element as HTMLElement;
+    }
+    element = element.parentElement;
+  }
+  return null;
+}
+
+function swipeVelocity(samples: SwipeSample[]): {
+  vx: number;
+  vy: number;
+} {
+  if (samples.length < 2) return { vx: 0, vy: 0 };
+  const last = samples[samples.length - 1];
+  let past = samples[0];
+  for (let index = samples.length - 2; index >= 0; index -= 1) {
+    if (last.t - samples[index].t >= 80) {
+      past = samples[index];
+      break;
+    }
+  }
+  const elapsed = Math.max(1, last.t - past.t);
+  return {
+    vx: (last.x - past.x) / elapsed,
+    vy: (last.y - past.y) / elapsed
+  };
+}
+
+function applySheetDragState(
+  panel: HTMLElement | null,
+  open: number | null
+): void {
+  const content = panel
+    ?.closest('.order-page')
+    ?.querySelector<HTMLElement>('.order-page-content');
+  if (!content) return;
+  if (open === null) {
+    content.classList.remove('is-sheet-dragging');
+    content.style.removeProperty('--sheet-open');
+    return;
+  }
+  content.classList.add('is-sheet-dragging');
+  content.style.setProperty('--sheet-open', String(open));
+}
+
 export interface CartAiPick {
   summary: string;
   items: ReadonlyArray<{
@@ -74,6 +141,7 @@ export default function CartSheet({
     y: number;
     direction: 'right' | 'down' | null;
     canDragDown: boolean;
+    samples: SwipeSample[];
   } | null>(null);
   const suppressClickRef = useRef(false);
   const clickResetTimerRef = useRef<number | null>(null);
@@ -87,7 +155,33 @@ export default function CartSheet({
   const estimate = estimateCartMinutes(lines);
 
   useEffect(() => {
+    const panel = panelRef.current;
+
+    const onTouchMove = (event: TouchEvent) => {
+      const start = swipeStartRef.current;
+      if (!start) return;
+      if (start.direction === 'down') {
+        event.preventDefault();
+        return;
+      }
+      if (start.direction || !start.canDragDown) return;
+      const touch = event.touches[0];
+      if (!touch) return;
+      const dx = touch.clientX - start.x;
+      const dy = touch.clientY - start.y;
+      if (
+        dy > SWIPE_SLOP &&
+        Math.abs(dy) > Math.abs(dx) * SWIPE_RATIO
+      ) {
+        event.preventDefault();
+      }
+    };
+
+    panel?.addEventListener('touchmove', onTouchMove, { passive: false });
+
     return () => {
+      panel?.removeEventListener('touchmove', onTouchMove);
+      applySheetDragState(panel, null);
       if (closeTimerRef.current !== null) {
         window.clearTimeout(closeTimerRef.current);
       }
@@ -104,19 +198,27 @@ export default function CartSheet({
     clickResetTimerRef.current = window.setTimeout(() => {
       suppressClickRef.current = false;
       clickResetTimerRef.current = null;
-    }, 120);
+    }, 350);
   };
 
-  const requestClose = () => {
+  const requestClose = (direction: 'right' | 'down' = 'down') => {
     if (dismissing || submitting) return;
     const panelHeight = panelRef.current?.offsetHeight ?? window.innerHeight;
+    const panelWidth = panelRef.current?.offsetWidth ?? window.innerWidth;
     onDismissStart?.();
     setDragging(false);
     setDismissing(true);
-    setDragY(panelHeight + 32);
+    applySheetDragState(panelRef.current, null);
+    if (direction === 'right') {
+      setDragX(panelWidth + 32);
+      setDragY(0);
+    } else {
+      setDragX(0);
+      setDragY(panelHeight + 32);
+    }
     closeTimerRef.current = window.setTimeout(() => {
       onClose();
-    }, 320);
+    }, 280);
   };
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLElement>) => {
@@ -129,20 +231,29 @@ export default function CartSheet({
     ) {
       return;
     }
+    const targetElement = target instanceof Element ? target : null;
+    const inHeader =
+      targetElement !== null &&
+      Boolean(targetElement.closest('.sheet-grip, .sheet-head'));
+    const scrollable =
+      targetElement !== null
+        ? nearestVerticalScroller(targetElement, event.currentTarget)
+        : null;
     const canDragDown =
-      target instanceof Element &&
-      Boolean(target.closest('.sheet-grip, .sheet-head'));
+      inHeader || !scrollable || scrollable.scrollTop <= 0;
     if (clickResetTimerRef.current !== null) {
       window.clearTimeout(clickResetTimerRef.current);
       clickResetTimerRef.current = null;
     }
     suppressClickRef.current = false;
+    const now = performance.now();
     swipeStartRef.current = {
       pointerId: event.pointerId,
       x: event.clientX,
       y: event.clientY,
       direction: null,
-      canDragDown
+      canDragDown,
+      samples: [{ x: event.clientX, y: event.clientY, t: now }]
     };
   };
 
@@ -151,21 +262,27 @@ export default function CartSheet({
     if (!start || start.pointerId !== event.pointerId) return;
     const dx = event.clientX - start.x;
     const dy = event.clientY - start.y;
+    const absX = Math.abs(dx);
+    const absY = Math.abs(dy);
 
     if (!start.direction) {
-      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
-      if (Math.abs(dy) >= Math.abs(dx)) {
+      if (absX < SWIPE_SLOP && absY < SWIPE_SLOP) return;
+      if (absX > absY * SWIPE_RATIO) {
+        if (dx <= 0) {
+          suppressClickRef.current = true;
+          scheduleClickReset();
+          swipeStartRef.current = null;
+          return;
+        }
+        start.direction = 'right';
+      } else if (absY > absX * SWIPE_RATIO) {
         if (dy <= 0 || !start.canDragDown) {
           swipeStartRef.current = null;
           return;
         }
         start.direction = 'down';
       } else {
-        if (dx < 0) {
-          suppressClickRef.current = true;
-          return;
-        }
-        start.direction = 'right';
+        return;
       }
       suppressClickRef.current = true;
       setDragging(true);
@@ -176,17 +293,33 @@ export default function CartSheet({
       }
     }
 
+    const now = performance.now();
+    start.samples.push({ x: event.clientX, y: event.clientY, t: now });
+    if (start.samples.length > 8) start.samples.shift();
+
     if (start.direction === 'down') {
       const panelHeight = panelRef.current?.offsetHeight ?? window.innerHeight;
+      const threshold = Math.min(80, panelHeight * 0.2);
+      const y = dy > 0 ? Math.min(dy, panelHeight + 24) : 0;
       setDragX(0);
-      setDragY(dy > 0 ? Math.min(dy, panelHeight + 24) : 0);
+      setDragY(y);
+      applySheetDragState(
+        panelRef.current,
+        1 - Math.min(1, Math.max(0, y) / Math.max(1, threshold))
+      );
       return;
     }
 
     if (start.direction === 'right') {
       const panelWidth = panelRef.current?.offsetWidth ?? window.innerWidth;
+      const threshold = Math.min(96, panelWidth * 0.28);
+      const x = dx > 0 ? Math.min(dx, panelWidth + 24) : 0;
       setDragY(0);
-      setDragX(dx > 0 ? Math.min(dx, panelWidth + 24) : 0);
+      setDragX(x);
+      applySheetDragState(
+        panelRef.current,
+        1 - Math.min(1, Math.max(0, x) / Math.max(1, threshold))
+      );
     }
   };
 
@@ -199,13 +332,24 @@ export default function CartSheet({
     setDragging(false);
     const dx = event.clientX - start.x;
     const dy = event.clientY - start.y;
+    start.samples.push({
+      x: event.clientX,
+      y: event.clientY,
+      t: performance.now()
+    });
+    if (start.samples.length > 8) start.samples.shift();
+    const { vx, vy } = swipeVelocity(start.samples);
 
     if (start.direction === 'right') {
       const panelWidth = panelRef.current?.offsetWidth ?? window.innerWidth;
       const threshold = Math.min(96, panelWidth * 0.28);
-      if (dx >= threshold) {
-        requestClose();
+      const shouldClose =
+        dx >= threshold ||
+        (dx >= 32 && (vx >= SWIPE_VELOCITY || dx + vx * SWIPE_PROJECT_MS >= threshold));
+      if (shouldClose) {
+        requestClose('right');
       } else {
+        applySheetDragState(panelRef.current, null);
         setDragX(0);
         setDragY(0);
       }
@@ -214,9 +358,13 @@ export default function CartSheet({
 
     const panelHeight = panelRef.current?.offsetHeight ?? window.innerHeight;
     const downThreshold = Math.min(80, panelHeight * 0.2);
-    if (dy >= downThreshold) {
-      requestClose();
+    const shouldClose =
+      dy >= downThreshold ||
+      (dy >= 32 && (vy >= SWIPE_VELOCITY || dy + vy * SWIPE_PROJECT_MS >= downThreshold));
+    if (shouldClose) {
+      requestClose('down');
     } else {
+      applySheetDragState(panelRef.current, null);
       setDragX(0);
       setDragY(0);
     }
@@ -229,6 +377,7 @@ export default function CartSheet({
     scheduleClickReset();
     if (start.direction) {
       setDragging(false);
+      applySheetDragState(panelRef.current, null);
       setDragX(0);
       setDragY(0);
     }
@@ -248,7 +397,7 @@ export default function CartSheet({
   useModalLayer({
     active: true,
     panelRef,
-    onEscape: requestClose,
+    onEscape: () => requestClose('down'),
     fallbackFocusSelector: '#menuTitle'
   });
 
@@ -257,7 +406,7 @@ export default function CartSheet({
       <div
         className="layer-backdrop"
         aria-hidden="true"
-        onClick={requestClose}
+        onClick={() => requestClose('down')}
       />
       <div
         className="order-sheet-drag"
@@ -265,7 +414,7 @@ export default function CartSheet({
           transform: `translate3d(${dragX}px, ${dragY}px, 0px)`,
           transition: dragging
             ? 'none'
-            : 'transform 0.3s cubic-bezier(0.22, 0.61, 0.36, 1)'
+            : 'transform 0.26s cubic-bezier(0.22, 0.61, 0.36, 1)'
         }}
       >
         <section
@@ -299,7 +448,7 @@ export default function CartSheet({
             type="button"
             aria-label="关闭确认抽屉"
             disabled={submitting}
-            onClick={requestClose}
+            onClick={() => requestClose('down')}
             data-testid="cart-close-button"
           >
             <Icon name="close" />

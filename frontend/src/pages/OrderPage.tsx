@@ -5,7 +5,7 @@ import {
   useRef,
   useState
 } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import type {
   AiRecommendResponse,
   Dish,
@@ -22,6 +22,7 @@ import {
   serverTimeMs
 } from '../lib/freshness';
 import { useServerEvents } from '../hooks/useServerEvents';
+import { usePageSwipeNavigation } from '../hooks/usePageSwipeNavigation';
 import '../styles/order.css';
 import DishCard from './order/DishCard';
 import DishDetail from './order/DishDetail';
@@ -58,7 +59,6 @@ import {
   readCart,
   readFavorites,
   sortOrders,
-  timeWord,
   writeCart,
   writeFavorites
 } from './order/utils';
@@ -319,9 +319,15 @@ const EMPTY_FILTER: OrderFilter = {
 export interface OrderPageProps {
   identity: OrderIdentity;
   onLogout: () => Promise<void> | void;
+  /** 当前账号在某个地方有后厨身份（或本身是主理人）时，显示“切到后厨”。 */
+  canSwitchKitchen?: boolean;
 }
 
-export default function OrderPage({ identity, onLogout }: OrderPageProps) {
+export default function OrderPage({
+  identity,
+  onLogout,
+  canSwitchKitchen = false
+}: OrderPageProps) {
   /* ---------------------------------------------------------------------- */
   /* State                                                                   */
   /* ---------------------------------------------------------------------- */
@@ -360,6 +366,13 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
   const [manualSyncing, setManualSyncing] = useState(false);
   const [showMoreCategories, setShowMoreCategories] = useState(false);
   const [now, setNow] = useState(() => new Date());
+  const navigate = useNavigate();
+  const location = useLocation();
+  const pageRef = useRef<HTMLDivElement>(null);
+  const [enterClass] = useState(() => {
+    const state = location.state as { enterFrom?: 'left' | 'right' } | null;
+    return state?.enterFrom ? `page-enter-from-${state.enterFrom}` : '';
+  });
 
   /* ---------------------------------------------------------------------- */
   /* Refs（异步流程里读取最新值，避免闭包过期）                               */
@@ -395,6 +408,13 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
   }
 
   const booted = bootStatus === 'ready' && menu !== null;
+
+  usePageSwipeNavigation({
+    ref: pageRef,
+    enabled: booted,
+    onSwipeLeft: () =>
+      navigate('/history', { state: { enterFrom: 'right' } })
+  });
 
   /* ---------------------------------------------------------------------- */
   /* Toast + 本地状态提交                                                    */
@@ -906,7 +926,8 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
       celebration ||
       inviteOpen ||
       aiPickOpen ||
-      recordOrder
+      recordOrder ||
+      shareRecipeOpen
   );
 
   let displayConnection: ServerConnectionState = 'connecting';
@@ -1635,7 +1656,10 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
   /* ---------------------------------------------------------------------- */
 
   return (
-    <div className="page-shell theme-order order-page">
+    <div
+      className={`page-shell theme-order order-page${enterClass ? ` ${enterClass}` : ''}`}
+      ref={pageRef}
+    >
       <div className={appClassName}>
         {bootStatus !== 'error' ? (
           <a className="skip-link" href="#menu">
@@ -1646,9 +1670,9 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
         <div className="order-page-content">
         <header className="masthead">
           <div className="masthead-inner">
-            <a
+            <Link
               className="brand"
-              href="/"
+              to="/"
               data-testid="brand-home-link"
             >
               <span className="brand-mark" aria-hidden="true">
@@ -1657,10 +1681,15 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
               <span className="brand-copy">
                 <strong>HelloKitchen</strong>
                 <small>
-                  {identity.tableName} · {identity.role === 'member' ? '长期码' : '临时码'}
+                  {identity.tableName} ·{' '}
+                  {identity.userName
+                    ? identity.userName
+                    : identity.role === 'member'
+                      ? '长期码'
+                      : '临时码'}
                 </small>
               </span>
-            </a>
+            </Link>
 
             <nav className="order-nav" aria-label="点餐导航">
               <button
@@ -1685,17 +1714,27 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
               <Link
                 className="order-nav-link"
                 to="/history"
+                state={{ enterFrom: 'right' }}
                 data-testid="history-link"
               >
                 点过的菜
               </Link>
+              {canSwitchKitchen ? (
+                <Link
+                  className="order-nav-link order-nav-switch"
+                  to="/kitchen"
+                  data-testid="switch-kitchen-link"
+                >
+                  切到后厨
+                </Link>
+              ) : null}
               <button
                 className="order-nav-link"
                 type="button"
                 onClick={() => void onLogout()}
                 data-testid="order-logout"
               >
-                换一桌
+                切换账号
               </button>
             </nav>
 
@@ -1707,7 +1746,6 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
                 onClick={() => void handleManualSync()}
                 disabled={manualSyncing}
                 aria-label={`${connectionTitle}。点击刷新订单和菜单`}
-                title={`${connectionTitle}。点击刷新订单和菜单`}
                 data-testid="connection-status"
               >
                 <i className="connection-dot" aria-hidden="true" />
@@ -1762,18 +1800,6 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
                 </div>
               ) : null}
 
-              <section
-                className="greeting"
-                aria-labelledby="greetingTitle"
-                data-testid="greeting"
-              >
-                <div className="greeting-copy">
-                  <h1 id="greetingTitle">
-                    <span id="greetingWhen">{timeWord(now)}</span>，想吃点什么？
-                  </h1>
-                </div>
-              </section>
-
               <div className={`layout${hasRail ? ' has-rail' : ''}`}>
                 {hasRail ? (
                   <aside className="table-rail" aria-label="这一桌">
@@ -1807,11 +1833,6 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
                       className="btn btn-soft ai-pick-btn"
                       type="button"
                       disabled={aiPickDisabled}
-                      title={
-                        aiPickDisabled
-                          ? '菜单还没准备好'
-                          : '输入要求，让 AI 从今天的菜单里帮你选'
-                      }
                       onClick={handleOpenAiPick}
                       data-testid="ai-pick-button"
                     >
@@ -2085,18 +2106,19 @@ export default function OrderPage({ identity, onLogout }: OrderPageProps) {
           )}
         </main>
 
-        <footer className="site-footer">
-          <div className="footer-inner">
-            <span className="footer-brand">HelloKitchen</span>
-            <Link
-              className="chef-link"
-              to="/kitchen"
-              data-testid="kitchen-link"
-            >
-              后厨管理 <span aria-hidden="true">→</span>
-            </Link>
-          </div>
-        </footer>
+        {canSwitchKitchen ? (
+          <footer className="site-footer">
+            <div className="footer-inner">
+              <Link
+                className="chef-link"
+                to="/kitchen"
+                data-testid="kitchen-link"
+              >
+                后厨管理 <span aria-hidden="true">→</span>
+              </Link>
+            </div>
+          </footer>
+        ) : null}
         </div>
 
         {hasCart ? (

@@ -9,11 +9,12 @@ import {
 } from 'react';
 import type { ReactNode } from 'react';
 import { api } from '../lib/api';
-import type { AdminAuthState, OrderIdentity } from '../types';
+import type { AdminAuthState, KitchenSession, OrderIdentity } from '../types';
 
 export interface SessionValue {
   admin: AdminAuthState;
   order: OrderIdentity | null;
+  kitchen: KitchenSession;
   loaded: boolean;
   error: string;
   refreshing: boolean;
@@ -21,6 +22,11 @@ export interface SessionValue {
 }
 
 const EMPTY_ADMIN: AdminAuthState = { configured: false, authenticated: false };
+const EMPTY_KITCHEN: KitchenSession = {
+  allowed: false,
+  isAdmin: false,
+  places: []
+};
 
 const SessionContext = createContext<SessionValue | null>(null);
 
@@ -31,6 +37,7 @@ const SessionContext = createContext<SessionValue | null>(null);
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [admin, setAdmin] = useState<AdminAuthState>(EMPTY_ADMIN);
   const [order, setOrder] = useState<OrderIdentity | null>(null);
+  const [kitchen, setKitchen] = useState<KitchenSession>(EMPTY_KITCHEN);
   const [loaded, setLoaded] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
@@ -45,6 +52,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (requestId !== requestRef.current) return;
       setAdmin(payload.admin ?? EMPTY_ADMIN);
       setOrder(payload.order ?? null);
+      setKitchen(payload.kitchen ?? EMPTY_KITCHEN);
       setError('');
     } catch (requestError) {
       if (requestId !== requestRef.current) return;
@@ -74,8 +82,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   const value = useMemo<SessionValue>(
-    () => ({ admin, order, loaded, error, refreshing, refresh }),
-    [admin, order, loaded, error, refreshing, refresh]
+    () => ({ admin, order, kitchen, loaded, error, refreshing, refresh }),
+    [admin, order, kitchen, loaded, error, refreshing, refresh]
   );
 
   return (

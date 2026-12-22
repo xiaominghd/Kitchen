@@ -55,6 +55,9 @@ export interface Order {
   number: number;
   tableId: string;
   tableName?: string;
+  /** 下单人的名字快照；旧订单或无法识别时为 undefined。 */
+  orderedByName?: string;
+  orderedByUserId?: string;
   items: OrderItem[];
   note: string;
   title: string;

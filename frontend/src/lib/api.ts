@@ -26,6 +26,9 @@ import type {
   EntryTablesResponse,
   HealthResponse,
   KitchenDishResponse,
+  MemberListResponse,
+  MemberPlaceInput,
+  MemberResponse,
   MenuResponse,
   MyCodesResponse,
   OrderRecordUpdateInput,
@@ -616,6 +619,51 @@ export const api = {
       );
       if (recommendations.length === 0) invalidResponse(payload);
       return { ...payload, recommendations };
+    });
+  },
+
+  /* ---------------------------- 管理端成员 ----------------------------- */
+
+  getMembers(): Promise<MemberListResponse> {
+    return apiRequest<MemberListResponse>('/api/admin/members');
+  },
+
+  createMember(input: {
+    name: string;
+    isAdmin?: boolean;
+    places: MemberPlaceInput[];
+  }): Promise<MemberResponse> {
+    return apiRequest<MemberResponse>('/api/admin/members', {
+      method: 'POST',
+      body: input
+    });
+  },
+
+  updateMember(
+    memberId: string,
+    input: {
+      name?: string;
+      isAdmin?: boolean;
+      disabled?: boolean;
+      places?: MemberPlaceInput[];
+    }
+  ): Promise<MemberResponse> {
+    return apiRequest<MemberResponse>(
+      `/api/admin/members/${encodeURIComponent(memberId)}`,
+      { method: 'PATCH', body: input }
+    );
+  },
+
+  resetMemberCode(memberId: string): Promise<MemberResponse> {
+    return apiRequest<MemberResponse>(
+      `/api/admin/members/${encodeURIComponent(memberId)}/reset-code`,
+      { method: 'POST' }
+    );
+  },
+
+  deleteMember(memberId: string): Promise<{ ok: true }> {
+    return apiRequest(`/api/admin/members/${encodeURIComponent(memberId)}`, {
+      method: 'DELETE'
     });
   },
 

@@ -651,11 +651,6 @@ export function DishSheet({
             <h2 id="sheetTitle">
               {isEdit ? '编辑菜品' : isReview ? '审核菜谱' : '新增菜品'}
             </h2>
-            {submission ? (
-              <p>
-                来自 {submission.sourceSite || '网页'} 的分享，保存后即上架。
-              </p>
-            ) : null}
           </div>
           <button
             className="k-sheet-close"
@@ -711,7 +706,7 @@ export function DishSheet({
                 maxLength={MAX_DISH_NAME}
                 required
                 autoComplete="off"
-                placeholder="比如：番茄牛腩煲"
+                placeholder=""
                 value={name}
                 onChange={(event) => setName(event.target.value)}
                 disabled={submitting}
@@ -889,7 +884,7 @@ export function DishSheet({
                 type="text"
                 maxLength={MAX_TAG}
                 autoComplete="off"
-                placeholder="比如：大厨拿手 / 快手"
+                placeholder=""
                 value={tag}
                 onChange={(event) => setTag(event.target.value)}
                 disabled={submitting}
@@ -1028,15 +1023,6 @@ export function DishSheet({
                     disabled={!aiReady || aiGenerating || submitting || !trimmedName}
                     aria-busy={aiGenerating}
                     aria-describedby={aiHintError ? 'dishAiStatus' : undefined}
-                    title={
-                      aiGenerating
-                        ? 'AI 正在生成菜品资料'
-                        : !aiReady
-                          ? aiHint
-                          : !trimmedName
-                            ? '填写菜名后即可使用 AI 生成'
-                            : undefined
-                    }
                     data-testid="dish-ai-button"
                   >
                     {aiGenerating ? (
@@ -1092,7 +1078,7 @@ export function DishSheet({
                   id="dishDescription"
                   name="description"
                   maxLength={MAX_DESCRIPTION}
-                  placeholder="用一两句话介绍这道菜的口味和特点"
+                  placeholder=""
                   value={description}
                   onChange={(event) => setDescription(event.target.value)}
                   disabled={submitting}
@@ -1133,7 +1119,7 @@ export function DishSheet({
                           type="text"
                           maxLength={MAX_INGREDIENT_AMOUNT}
                           autoComplete="off"
-                          placeholder="用量，如 300g"
+                          placeholder="用量"
                           aria-label={`第 ${index + 1} 项配料用量`}
                           value={item.amount}
                           onChange={(event) =>
@@ -1148,7 +1134,6 @@ export function DishSheet({
                           onClick={() => removeIngredient(index)}
                           disabled={submitting}
                           aria-label={`删除第 ${index + 1} 项配料`}
-                          title="删除配料"
                           data-testid={`dish-ingredient-remove-${index}`}
                         >
                           <Icon name="trash" />
@@ -1181,7 +1166,7 @@ export function DishSheet({
                     min="0"
                     max={MAX_CALORIES}
                     step="1"
-                    placeholder="比如：520"
+                    placeholder=""
                     value={calories}
                     onChange={(event) => setCalories(event.target.value)}
                     disabled={submitting}
@@ -1227,7 +1212,6 @@ export function DishSheet({
                                 onClick={() => moveStep(index, -1)}
                                 disabled={submitting || index === 0}
                                 aria-label={`上移第 ${index + 1} 步`}
-                                title="上移"
                                 data-testid={`dish-step-up-${index}`}
                               >
                                 <Icon name="up" />
@@ -1238,7 +1222,6 @@ export function DishSheet({
                                 onClick={() => moveStep(index, 1)}
                                 disabled={submitting || index === steps.length - 1}
                                 aria-label={`下移第 ${index + 1} 步`}
-                                title="下移"
                                 data-testid={`dish-step-down-${index}`}
                               >
                                 <Icon name="down" />
@@ -1249,7 +1232,6 @@ export function DishSheet({
                                 onClick={() => removeStep(index)}
                                 disabled={submitting}
                                 aria-label={`删除第 ${index + 1} 步做法`}
-                                title="删除步骤"
                                 data-testid={`dish-step-remove-${index}`}
                               >
                                 <Icon name="trash" />

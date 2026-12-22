@@ -249,7 +249,7 @@ export function ReviewSubmissionSheet({
               id="reviewRejectNote"
               rows={2}
               maxLength={MAX_REVIEW_NOTE}
-              placeholder="比如：这道菜食材太少见，先不上了"
+              placeholder=""
               value={note}
               onChange={(event) => {
                 setNote(event.target.value);

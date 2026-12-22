@@ -25,6 +25,7 @@ const SETTINGS_KEY = 'access_settings';
 
 export type AccessCodeKind = 'long' | 'temp';
 export type OrderRole = 'member' | 'guest';
+export type IdentityCodeKind = AccessCodeKind | 'personal';
 type CodeCreator = 'admin' | 'member';
 
 export interface AccessTable {
@@ -52,11 +53,38 @@ export interface OrderIdentity {
   tableName: string;
   tableEmoji: string;
   role: OrderRole;
-  codeId: string;
-  codeKind: AccessCodeKind;
+  codeId: string | null;
+  codeKind: IdentityCodeKind;
   codeLabel: string;
+  /** 个人专属码登录时填写；旧访问码会话为 null。 */
+  userId: string | null;
+  userName: string | null;
+  /** 全局“主理人”：能管理成员、菜单、访问码和所有地方。 */
+  isAdmin: boolean;
+  /** 在当前这个地方同时也是大厨。 */
+  isChef: boolean;
+  /** 这个账号在任意地方可进后厨（或本身是主理人）。 */
+  kitchenAccess: boolean;
   expiresAt: string;
   codeExpiresAt: string | null;
+}
+
+export interface MemberPlace {
+  tableId: string;
+  tableName: string;
+  tableEmoji: string;
+  isChef: boolean;
+}
+
+export interface MemberInfo {
+  id: string;
+  name: string;
+  code: string;
+  isAdmin: boolean;
+  disabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+  places: MemberPlace[];
 }
 
 export interface AccessSettings {
@@ -87,11 +115,30 @@ interface IdentityRow {
   table_name: string;
   table_emoji: string;
   role: OrderRole;
-  code_id: string;
-  code_kind: AccessCodeKind;
-  code_label: string;
+  code_id: string | null;
+  code_kind: AccessCodeKind | null;
+  code_label: string | null;
+  user_id: string | null;
+  user_name: string | null;
+  user_is_admin: boolean | null;
+  member_is_chef: boolean | null;
+  kitchen_access: boolean | null;
   session_expires_at: Date | string;
   code_expires_at: Date | string | null;
+}
+
+interface MemberRow {
+  id: string;
+  name: string;
+  code: string;
+  is_admin: boolean;
+  disabled_at: Date | string | null;
+  created_at: Date | string;
+  updated_at: Date | string;
+  table_id: string | null;
+  table_name: string | null;
+  table_emoji: string | null;
+  is_chef: boolean | null;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -184,6 +231,50 @@ function isUniqueViolation(error: unknown): boolean {
   return Boolean(error && typeof error === 'object' && 'code' in error && (error as { code?: unknown }).code === '23505');
 }
 
+function readBoolean(value: unknown, label: string, code: string): boolean {
+  if (typeof value !== 'boolean') {
+    throw httpError(400, `${label}格式不正确。`, code);
+  }
+  return value;
+}
+
+function groupMemberRows(rows: MemberRow[]): MemberInfo[] {
+  const members = new Map<string, MemberInfo>();
+  for (const row of rows) {
+    let member = members.get(row.id);
+    if (!member) {
+      member = {
+        id: row.id,
+        name: row.name,
+        code: row.code,
+        isAdmin: row.is_admin,
+        disabled: row.disabled_at !== null,
+        createdAt: toIso(row.created_at) ?? new Date().toISOString(),
+        updatedAt: toIso(row.updated_at) ?? new Date().toISOString(),
+        places: []
+      };
+      members.set(row.id, member);
+    }
+    if (row.table_id && row.table_name) {
+      member.places.push({
+        tableId: row.table_id,
+        tableName: row.table_name,
+        tableEmoji: row.table_emoji ?? '🍚',
+        isChef: row.is_chef === true
+      });
+    }
+  }
+  return [...members.values()];
+}
+
+const MEMBER_SELECT = `
+  SELECT u.id, u.name, u.code, u.is_admin, u.disabled_at, u.created_at, u.updated_at,
+         m.table_id, t.name AS table_name, t.emoji AS table_emoji, m.is_chef
+  FROM users u
+  LEFT JOIN memberships m ON m.user_id = u.id
+  LEFT JOIN dining_tables t ON t.id = m.table_id
+`;
+
 function mapTable(row: TableRow): AccessTable {
   return { id: row.id, name: row.name, emoji: row.emoji, position: row.position };
 }
@@ -211,8 +302,13 @@ function mapIdentity(row: IdentityRow): OrderIdentity {
     tableEmoji: row.table_emoji,
     role: row.role,
     codeId: row.code_id,
-    codeKind: row.code_kind,
-    codeLabel: row.code_label,
+    codeKind: row.code_kind ?? 'personal',
+    codeLabel: row.code_label ?? row.user_name ?? '',
+    userId: row.user_id,
+    userName: row.user_name,
+    isAdmin: row.user_is_admin === true,
+    isChef: row.member_is_chef === true,
+    kitchenAccess: row.kitchen_access === true,
     expiresAt: toIso(row.session_expires_at) ?? new Date().toISOString(),
     codeExpiresAt: toIso(row.code_expires_at)
   };
@@ -223,6 +319,24 @@ const CODE_SELECT = `
          c.expires_at, c.created_at, c.created_by
   FROM access_codes c
   JOIN dining_tables t ON t.id = c.table_id
+`;
+
+const IDENTITY_SELECT = `
+  SELECT s.table_id, t.name AS table_name, t.emoji AS table_emoji, s.role,
+         s.code_id, c.kind AS code_kind, c.label AS code_label,
+         s.user_id, u.name AS user_name,
+         COALESCE(u.is_admin, false) AS user_is_admin,
+         COALESCE(m.is_chef, false) AS member_is_chef,
+         (COALESCE(u.is_admin, false) OR EXISTS (
+           SELECT 1 FROM memberships mc
+           WHERE mc.user_id = s.user_id AND mc.is_chef = true
+         )) AS kitchen_access,
+         s.expires_at AS session_expires_at, c.expires_at AS code_expires_at
+  FROM order_sessions s
+  JOIN dining_tables t ON t.id = s.table_id
+  LEFT JOIN access_codes c ON c.id = s.code_id
+  LEFT JOIN users u ON u.id = s.user_id
+  LEFT JOIN memberships m ON m.user_id = s.user_id AND m.table_id = s.table_id
 `;
 
 export class AccessService {
@@ -320,10 +434,46 @@ export class AccessService {
     }
     const code = normalizeAccessCode(rawCode);
     if (!code) {
-      throw httpError(401, '访问码不对或已经失效。', 'INVALID_ACCESS_CODE');
+      throw httpError(401, '专属码或访问码不对，或者已经失效。', 'INVALID_ACCESS_CODE');
     }
 
     return withTransaction(this.pool, async (client) => {
+      // 先认人：个人专属码拥有多个地方的成员身份，具体能进哪里由 memberships 决定。
+      const userResult = await client.query<{ id: string; name: string }>(
+        'SELECT id, name FROM users WHERE code = $1 AND disabled_at IS NULL',
+        [code]
+      );
+      const user = userResult.rows[0];
+      if (user) {
+        const membership = await client.query<{ is_chef: boolean }>(
+          'SELECT is_chef FROM memberships WHERE user_id = $1 AND table_id = $2',
+          [user.id, tableId]
+        );
+        if ((membership.rowCount ?? 0) === 0) {
+          throw httpError(
+            403,
+            '这个专属码还没有加入这个地方，请换一个地方，或让主理人把你加进去。',
+            'NOT_A_MEMBER'
+          );
+        }
+
+        const now = new Date();
+        const expiresAt = new Date(now.getTime() + ORDER_SESSION_TTL_MS);
+        const token = newToken();
+        await client.query('DELETE FROM order_sessions WHERE expires_at <= now()');
+        await client.query(
+          `INSERT INTO order_sessions(token_hash, code_id, table_id, role, expires_at, user_id)
+           VALUES ($1, NULL, $2, 'member', $3, $4)`,
+          [hashToken(token), tableId, expiresAt, user.id]
+        );
+
+        const identityResult = await client.query<IdentityRow>(
+          `${IDENTITY_SELECT} WHERE s.token_hash = $1`,
+          [hashToken(token)]
+        );
+        return { token, identity: mapIdentity(identityResult.rows[0]) };
+      }
+
       const result = await client.query<CodeRow>(
         `SELECT c.id, c.table_id, t.name AS table_name, c.code, c.label, c.kind,
                 c.expires_at, c.created_at, c.created_by
@@ -335,7 +485,7 @@ export class AccessService {
       );
       const row = result.rows[0];
       if (!row) {
-        throw httpError(401, '访问码不对或已经失效。', 'INVALID_ACCESS_CODE');
+        throw httpError(401, '专属码或访问码不对，或者已经失效。', 'INVALID_ACCESS_CODE');
       }
 
       const now = new Date();
@@ -343,7 +493,7 @@ export class AccessService {
       if (row.kind === 'temp') {
         const codeExpiresAt = row.expires_at ? new Date(row.expires_at) : null;
         if (!codeExpiresAt || codeExpiresAt.getTime() <= now.getTime()) {
-          throw httpError(401, '访问码不对或已经失效。', 'INVALID_ACCESS_CODE');
+          throw httpError(401, '专属码或访问码不对，或者已经失效。', 'INVALID_ACCESS_CODE');
         }
         if (codeExpiresAt.getTime() < expiresAt.getTime()) expiresAt = codeExpiresAt;
       }
@@ -357,13 +507,7 @@ export class AccessService {
       );
 
       const identityResult = await client.query<IdentityRow>(
-        `SELECT s.table_id, t.name AS table_name, t.emoji AS table_emoji, s.role,
-                s.code_id, c.kind AS code_kind, c.label AS code_label,
-                s.expires_at AS session_expires_at, c.expires_at AS code_expires_at
-         FROM order_sessions s
-         JOIN access_codes c ON c.id = s.code_id
-         JOIN dining_tables t ON t.id = s.table_id
-         WHERE s.token_hash = $1`,
+        `${IDENTITY_SELECT} WHERE s.token_hash = $1`,
         [hashToken(token)]
       );
 
@@ -374,15 +518,13 @@ export class AccessService {
   async getOrderIdentity(token: string | undefined): Promise<OrderIdentity | null> {
     if (!token) return null;
     const result = await this.pool.query<IdentityRow>(
-      `SELECT s.table_id, t.name AS table_name, t.emoji AS table_emoji, s.role,
-              s.code_id, c.kind AS code_kind, c.label AS code_label,
-              s.expires_at AS session_expires_at, c.expires_at AS code_expires_at
-       FROM order_sessions s
-       JOIN access_codes c ON c.id = s.code_id
-       JOIN dining_tables t ON t.id = s.table_id
+      `${IDENTITY_SELECT}
        WHERE s.token_hash = $1
          AND s.expires_at > now()
-         AND (c.expires_at IS NULL OR c.expires_at > now())`,
+         AND (s.user_id IS NULL OR (
+           u.id IS NOT NULL AND u.disabled_at IS NULL AND m.user_id IS NOT NULL
+         ))
+         AND (s.user_id IS NOT NULL OR c.expires_at IS NULL OR c.expires_at > now())`,
       [hashToken(token)]
     );
     const row = result.rows[0];
@@ -534,12 +676,22 @@ export class AccessService {
   }
 
   private async generateUniqueCode(client: PoolClient): Promise<string> {
+    // 个人专属码和旧访问码共用一个输入框，所以两边的码不能重复。
+    await client.query(
+      "SELECT pg_advisory_xact_lock(hashtext('xiaoliangkou_login_code')::bigint)"
+    );
     for (let attempt = 0; attempt < 25; attempt += 1) {
       const code = randomCode();
-      const existing = await client.query('SELECT 1 FROM access_codes WHERE code = $1', [code]);
+      const existing = await client.query(
+        `SELECT 1 FROM access_codes WHERE code = $1
+         UNION ALL
+         SELECT 1 FROM users WHERE code = $1
+         LIMIT 1`,
+        [code]
+      );
       if ((existing.rowCount ?? 0) === 0) return code;
     }
-    throw httpError(500, '生成访问码失败，请稍后再试。', 'CODE_GENERATION_FAILED');
+    throw httpError(500, '生成码失败，请稍后再试。', 'CODE_GENERATION_FAILED');
   }
 
   private async insertCode(
@@ -694,5 +846,273 @@ export class AccessService {
       tables: tables.map((table) => ({ ...table, codes: codesByTable.get(table.id) ?? [] })),
       settings
     };
+  }
+
+  /* ---------------------------------------------------------------------- */
+  /* 成员 / 个人专属码                                                       */
+  /* ---------------------------------------------------------------------- */
+
+  async listChefTables(userId: string): Promise<AccessTable[]> {
+    if (!isWellFormedIdentifier(userId)) return [];
+    const result = await this.pool.query<TableRow>(
+      `SELECT t.id, t.name, t.emoji, t.position
+       FROM memberships m
+       JOIN dining_tables t ON t.id = m.table_id
+       WHERE m.user_id = $1 AND m.is_chef = true
+       ORDER BY t.position ASC, t.created_at ASC, t.id ASC`,
+      [userId]
+    );
+    return result.rows.map(mapTable);
+  }
+
+  async memberOverview(): Promise<{ tables: AccessTable[]; members: MemberInfo[] }> {
+    const [tables, members] = await Promise.all([
+      this.listTables(),
+      this.pool.query<MemberRow>(
+        `${MEMBER_SELECT}
+         ORDER BY u.is_admin DESC, u.created_at ASC, u.id ASC,
+                  t.position ASC, t.id ASC`
+      )
+    ]);
+    return { tables, members: groupMemberRows(members.rows) };
+  }
+
+  private async readMember(
+    client: Pool | PoolClient,
+    memberId: string
+  ): Promise<MemberInfo> {
+    const result = await client.query<MemberRow>(
+      `${MEMBER_SELECT} WHERE u.id = $1
+       ORDER BY t.position ASC, t.id ASC`,
+      [memberId]
+    );
+    const member = groupMemberRows(result.rows)[0];
+    if (!member) throw httpError(404, '没有找到这个成员。', 'MEMBER_NOT_FOUND');
+    return member;
+  }
+
+  private readMemberPlaces(value: unknown): Array<{ tableId: string; isChef: boolean }> {
+    if (!Array.isArray(value) || value.length === 0) {
+      throw httpError(400, '至少给这个成员一个地方。', 'BAD_MEMBER_PLACES');
+    }
+    if (value.length > 200) {
+      throw httpError(400, '成员的地方太多了。', 'BAD_MEMBER_PLACES');
+    }
+    const merged = new Map<string, boolean>();
+    for (const raw of value) {
+      if (!isPlainObject(raw)) {
+        throw httpError(400, '成员的地方格式不正确。', 'BAD_MEMBER_PLACES');
+      }
+      if (typeof raw.tableId !== 'string' || !isWellFormedIdentifier(raw.tableId)) {
+        throw httpError(400, '请选择要点餐的地方。', 'BAD_MEMBER_PLACES');
+      }
+      const isChef =
+        raw.isChef === undefined
+          ? false
+          : readBoolean(raw.isChef, '后厨身份', 'BAD_MEMBER_PLACES');
+      merged.set(raw.tableId, (merged.get(raw.tableId) ?? false) || isChef);
+    }
+    return [...merged.entries()].map(([tableId, isChef]) => ({ tableId, isChef }));
+  }
+
+  private async assertTablesExist(
+    client: PoolClient,
+    places: Array<{ tableId: string; isChef: boolean }>
+  ): Promise<void> {
+    const tableIds = places.map((place) => place.tableId);
+    const result = await client.query<{ id: string }>(
+      'SELECT id FROM dining_tables WHERE id = ANY($1::text[])',
+      [tableIds]
+    );
+    const found = new Set(result.rows.map((row) => row.id));
+    if (tableIds.some((tableId) => !found.has(tableId))) {
+      throw httpError(400, '有一个地方不存在了，请刷新后再试。', 'BAD_MEMBER_PLACES');
+    }
+  }
+
+  private async readMemberName(
+    client: PoolClient,
+    value: unknown,
+    excludeId?: string
+  ): Promise<string> {
+    const name = readText(value, {
+      label: '成员名字',
+      min: 1,
+      max: 20,
+      code: 'BAD_MEMBER_NAME',
+      required: true
+    });
+    const duplicate = await client.query(
+      `SELECT 1 FROM users
+       WHERE lower(btrim(name)) = lower(btrim($1))
+         AND ($2::text IS NULL OR id <> $2)`,
+      [name, excludeId ?? null]
+    );
+    if ((duplicate.rowCount ?? 0) > 0) {
+      throw httpError(409, `已经有一个叫「${name}」的成员了。`, 'MEMBER_NAME_EXISTS');
+    }
+    return name;
+  }
+
+  async createMember(input: unknown): Promise<MemberInfo> {
+    if (!isPlainObject(input)) throw httpError(400, '请求格式不正确。', 'BAD_JSON');
+    const isAdmin =
+      input.isAdmin === undefined
+        ? false
+        : readBoolean(input.isAdmin, '主理人身份', 'BAD_MEMBER_ADMIN');
+    const places = this.readMemberPlaces(input.places);
+    if (input.disabled !== undefined) {
+      throw httpError(400, '新建成员不能直接停用。', 'BAD_MEMBER_DISABLED');
+    }
+
+    return withTransaction(this.pool, async (client) => {
+      await client.query(
+        "SELECT pg_advisory_xact_lock(hashtext('xiaoliangkou_member_names')::bigint)"
+      );
+      const name = await this.readMemberName(client, input.name);
+      await this.assertTablesExist(client, places);
+      const code = await this.generateUniqueCode(client);
+      const id = `usr_${crypto.randomUUID()}`;
+      await client.query(
+        `INSERT INTO users(id, name, code, is_admin)
+         VALUES ($1, $2, $3, $4)`,
+        [id, name, code, isAdmin]
+      );
+      for (const place of places) {
+        await client.query(
+          'INSERT INTO memberships(user_id, table_id, is_chef) VALUES ($1, $2, $3)',
+          [id, place.tableId, place.isChef]
+        );
+      }
+      return this.readMember(client, id);
+    });
+  }
+
+  async updateMember(memberId: unknown, input: unknown): Promise<MemberInfo> {
+    if (typeof memberId !== 'string' || !isWellFormedIdentifier(memberId)) {
+      throw httpError(404, '没有找到这个成员。', 'MEMBER_NOT_FOUND');
+    }
+    if (!isPlainObject(input)) throw httpError(400, '请求格式不正确。', 'BAD_JSON');
+
+    const hasName = input.name !== undefined;
+    const hasIsAdmin = input.isAdmin !== undefined;
+    const hasPlaces = input.places !== undefined;
+    const hasDisabled = input.disabled !== undefined;
+    if (!hasName && !hasIsAdmin && !hasPlaces && !hasDisabled) {
+      throw httpError(400, '没有要修改的内容。', 'BAD_JSON');
+    }
+    const isAdmin = hasIsAdmin
+      ? readBoolean(input.isAdmin, '主理人身份', 'BAD_MEMBER_ADMIN')
+      : undefined;
+    const disabled = hasDisabled
+      ? readBoolean(input.disabled, '停用状态', 'BAD_MEMBER_DISABLED')
+      : undefined;
+    const places = hasPlaces ? this.readMemberPlaces(input.places) : undefined;
+
+    return withTransaction(this.pool, async (client) => {
+      await client.query(
+        "SELECT pg_advisory_xact_lock(hashtext('xiaoliangkou_member_names')::bigint)"
+      );
+      const currentResult = await client.query<{
+        id: string;
+        name: string;
+        is_admin: boolean;
+        disabled_at: Date | string | null;
+      }>(
+        'SELECT id, name, is_admin, disabled_at FROM users WHERE id = $1 FOR UPDATE',
+        [memberId]
+      );
+      const current = currentResult.rows[0];
+      if (!current) throw httpError(404, '没有找到这个成员。', 'MEMBER_NOT_FOUND');
+
+      const nextName = hasName
+        ? await this.readMemberName(client, input.name, memberId)
+        : current.name;
+      const nextIsAdmin = isAdmin ?? current.is_admin;
+      let disabledAt = current.disabled_at;
+      if (disabled === true && !disabledAt) disabledAt = new Date();
+      if (disabled === false) disabledAt = null;
+
+      if (places) await this.assertTablesExist(client, places);
+
+      await client.query(
+        `UPDATE users
+         SET name = $2, is_admin = $3, disabled_at = $4, updated_at = now()
+         WHERE id = $1`,
+        [memberId, nextName, nextIsAdmin, disabledAt]
+      );
+
+      if (places) {
+        const existingResult = await client.query<{ table_id: string }>(
+          'SELECT table_id FROM memberships WHERE user_id = $1',
+          [memberId]
+        );
+        const nextIds = new Set(places.map((place) => place.tableId));
+        const removed = existingResult.rows
+          .map((row) => row.table_id)
+          .filter((tableId) => !nextIds.has(tableId));
+        for (const place of places) {
+          await client.query(
+            `INSERT INTO memberships(user_id, table_id, is_chef)
+             VALUES ($1, $2, $3)
+             ON CONFLICT (user_id, table_id)
+             DO UPDATE SET is_chef = EXCLUDED.is_chef`,
+            [memberId, place.tableId, place.isChef]
+          );
+        }
+        if (removed.length > 0) {
+          await client.query(
+            'DELETE FROM memberships WHERE user_id = $1 AND table_id = ANY($2::text[])',
+            [memberId, removed]
+          );
+          // 被移出某个地方后，这个人在那里的登录状态立即失效。
+          await client.query(
+            'DELETE FROM order_sessions WHERE user_id = $1 AND table_id = ANY($2::text[])',
+            [memberId, removed]
+          );
+        }
+      }
+
+      if (disabled === true) {
+        await client.query('DELETE FROM order_sessions WHERE user_id = $1', [memberId]);
+      }
+
+      return this.readMember(client, memberId);
+    });
+  }
+
+  async resetMemberCode(memberId: unknown): Promise<MemberInfo> {
+    if (typeof memberId !== 'string' || !isWellFormedIdentifier(memberId)) {
+      throw httpError(404, '没有找到这个成员。', 'MEMBER_NOT_FOUND');
+    }
+    return withTransaction(this.pool, async (client) => {
+      const current = await client.query(
+        'SELECT id FROM users WHERE id = $1 FOR UPDATE',
+        [memberId]
+      );
+      if ((current.rowCount ?? 0) === 0) {
+        throw httpError(404, '没有找到这个成员。', 'MEMBER_NOT_FOUND');
+      }
+      const code = await this.generateUniqueCode(client);
+      await client.query(
+        'UPDATE users SET code = $2, updated_at = now() WHERE id = $1',
+        [memberId, code]
+      );
+      // 旧专属码立即作废；已经登录的设备下次请求会回到入口页。
+      await client.query('DELETE FROM order_sessions WHERE user_id = $1', [memberId]);
+      return this.readMember(client, memberId);
+    });
+  }
+
+  async deleteMember(memberId: unknown): Promise<void> {
+    if (typeof memberId !== 'string' || !isWellFormedIdentifier(memberId)) {
+      throw httpError(404, '没有找到这个成员。', 'MEMBER_NOT_FOUND');
+    }
+    const result = await this.pool.query('DELETE FROM users WHERE id = $1 RETURNING id', [
+      memberId
+    ]);
+    if ((result.rowCount ?? 0) === 0) {
+      throw httpError(404, '没有找到这个成员。', 'MEMBER_NOT_FOUND');
+    }
   }
 }

@@ -325,6 +325,7 @@ export default function MealRecordSheet({
           aria-modal="true"
           aria-labelledby="mealRecordTitle"
           aria-busy={saving || imageBusy || aiBusy}
+          data-swipe-disabled={dirty ? 'true' : undefined}
           tabIndex={-1}
           ref={panelRef}
           data-testid="meal-record-sheet"

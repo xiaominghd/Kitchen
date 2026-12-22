@@ -1572,12 +1572,18 @@
 
 .order-page .order-page-content {
   transform-origin: 50% 0;
-  transition: transform 0.34s cubic-bezier(0.22, 0.61, 0.36, 1);
+  transition: transform 0.26s cubic-bezier(0.22, 0.61, 0.36, 1);
   will-change: transform;
 }
 
 .order-page .cart-sheet-open .order-page-content {
   transform: translate3d(0, 18px, 0) scale(0.985);
+}
+
+.order-page .order-page-content.is-sheet-dragging {
+  transition: none;
+  transform: translate3d(0, calc(var(--sheet-open, 1) * 18px), 0)
+    scale(calc(1 - var(--sheet-open, 1) * 0.015));
 }
 
 .order-page .cart-bar {
@@ -1717,6 +1723,15 @@
   width: 100%;
   pointer-events: none;
   will-change: transform;
+}
+
+.order-page .dish-detail-panel,
+.order-page .ai-pick-sheet,
+.order-page .invite-sheet,
+.order-page .recipe-share-sheet,
+.order-page .confirm-card,
+.order-page .celebrate-card {
+  touch-action: pan-y;
 }
 
 .order-page .order-sheet {
@@ -2591,7 +2606,10 @@
   }
 
   .order-page .brand-copy small {
-    display: none;
+    display: block;
+    max-width: 150px;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .order-page .search-input,
@@ -3620,6 +3638,19 @@
   color: var(--green);
 }
 
+.order-page .order-nav-switch {
+  border-color: rgba(217, 97, 56, 0.34);
+  background: rgba(217, 97, 56, 0.08);
+  color: var(--orange-action);
+  font-weight: 700;
+}
+
+.order-page .order-nav-switch:hover {
+  border-color: rgba(217, 97, 56, 0.5);
+  background: rgba(217, 97, 56, 0.14);
+  color: var(--orange-action);
+}
+
 .order-page .greeting {
   display: block;
   overflow: visible;
@@ -4339,6 +4370,10 @@
     padding-top: 4px;
     border-top: 1px solid var(--line);
     overflow-x: auto;
+  }
+
+  .order-page .order-nav-link {
+    padding: 6px 8px;
   }
 
   .order-page .greeting {
@@ -5609,5 +5644,109 @@
     width: 100%;
     max-height: 92vh;
     border-radius: 14px 14px 0 0;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Swipe gestures and overlay motion
+   -------------------------------------------------------------------------- */
+
+.order-page .category-row,
+.order-page .order-nav {
+  overscroll-behavior-x: contain;
+}
+
+.order-page .dish-detail-layer > .layer-backdrop,
+.order-page .modal-layer > .layer-backdrop,
+.order-page .celebrate-layer > .layer-backdrop {
+  animation: op-backdrop-in 0.22s ease both;
+}
+
+.order-page .invite-overlay,
+.order-page .ai-pick-overlay,
+.order-page .recipe-share-overlay {
+  animation: op-backdrop-in 0.22s ease both;
+}
+
+.order-page .invite-sheet,
+.order-page .ai-pick-sheet,
+.order-page .recipe-share-sheet {
+  animation: op-sheet-in 0.26s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+
+.order-page .sheet-layer.is-swipe-closing > .layer-backdrop,
+.order-page .dish-detail-layer.is-swipe-closing > .layer-backdrop,
+.order-page .modal-layer.is-swipe-closing > .layer-backdrop,
+.order-page .celebrate-layer.is-swipe-closing > .layer-backdrop {
+  animation: op-backdrop-out 0.2s ease both;
+}
+
+.order-page .ai-pick-overlay.is-swipe-closing,
+.order-page .invite-overlay.is-swipe-closing,
+.order-page .recipe-share-overlay.is-swipe-closing {
+  background-color: transparent;
+  transition: background-color 0.2s ease;
+}
+
+.order-page.page-enter-from-right {
+  animation: op-page-in-from-right 0.26s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+
+.order-page.page-enter-from-left {
+  animation: op-page-in-from-left 0.26s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+
+@keyframes op-page-in-from-right {
+  from {
+    opacity: 0.72;
+    transform: translate3d(18%, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes op-page-in-from-left {
+  from {
+    opacity: 0.72;
+    transform: translate3d(-18%, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Mobile affordances
+   -------------------------------------------------------------------------- */
+
+.order-page .invite-close,
+.order-page .ai-pick-close,
+.order-page .recipe-share-close,
+.order-page .dish-detail-close,
+.order-page .order-sheet .icon-btn {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+@media (max-width: 719px) {
+  .order-page .invite-sheet::before,
+  .order-page .ai-pick-sheet::before,
+  .order-page .recipe-share-sheet::before {
+    content: "";
+    display: block;
+    width: 42px;
+    height: 4px;
+    margin: 0 auto 14px;
+    border-radius: 999px;
+    background: rgba(70, 50, 30, 0.2);
+  }
+
+  .order-page .invite-sheet,
+  .order-page .ai-pick-sheet,
+  .order-page .recipe-share-sheet {
+    padding-bottom: calc(22px + env(safe-area-inset-bottom));
   }
 }

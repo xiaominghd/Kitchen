@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import type { Order, OrderIdentity, ServerConnectionState } from '../types';
 import { api } from '../lib/api';
 import {
@@ -11,6 +11,7 @@ import { useServerEvents } from '../hooks/useServerEvents';
 import { hasMealRecord, orderPhotos } from '../lib/orderRecord';
 import { PhotoWithRetry } from '../components/PhotoWithRetry';
 import MealRecordSheet from './order/MealRecordSheet';
+import { usePageSwipeNavigation } from '../hooks/usePageSwipeNavigation';
 import { ConfirmDialog } from './order/Overlays';
 import type { ConfirmRequest } from './order/Overlays';
 import { BrandMark, Icon } from './order/Icons';
@@ -65,6 +66,26 @@ export default function HistoryPage({ identity }: HistoryPageProps) {
   const [notice, setNotice] = useState('');
   const [recordOrderId, setRecordOrderId] = useState<string | null>(null);
   const [now, setNow] = useState(() => new Date());
+  const location = useLocation();
+  const pageRef = useRef<HTMLDivElement>(null);
+  const [enterClass] = useState(() => {
+    const state = location.state as { enterFrom?: 'left' | 'right' } | null;
+    return state?.enterFrom ? `page-enter-from-${state.enterFrom}` : '';
+  });
+
+  usePageSwipeNavigation({
+    ref: pageRef,
+    onSwipeRight: () => navigate('/', { state: { enterFrom: 'left' } })
+  });
+
+  useEffect(() => {
+    if (!confirm && !recordOrderId) return undefined;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [confirm, recordOrderId]);
 
   const menuRef = useRef<NormalizedMenu | null>(null);
   const latestOrdersTimeRef = useRef(0);
@@ -300,21 +321,28 @@ export default function HistoryPage({ identity }: HistoryPageProps) {
   };
 
   return (
-    <div className="page-shell theme-order order-page history-page">
+    <div
+      className={`page-shell theme-order order-page history-page${enterClass ? ` ${enterClass}` : ''}`}
+      ref={pageRef}
+    >
       <div className="history-shell">
         <header className="history-topbar">
-          <Link className="history-brand" to="/">
+          <Link
+            className="history-brand"
+            to="/"
+            state={{ enterFrom: 'left' }}
+          >
             <span className="history-brand-mark" aria-hidden="true">
               <BrandMark />
             </span>
             <span>
               <strong>HelloKitchen</strong>
-              <small>点过的菜</small>
             </span>
           </Link>
           <Link
             className="history-back"
             to="/"
+            state={{ enterFrom: 'left' }}
             data-testid="history-back-button"
           >
             <Icon name="arrowLeft" /> 回到点餐
@@ -352,7 +380,7 @@ export default function HistoryPage({ identity }: HistoryPageProps) {
 
           {status === 'loading' ? (
             <p className="history-empty" role="status">
-              正在翻找点过的菜…
+              正在加载…
             </p>
           ) : status === 'error' ? (
             <div className="history-error" role="alert">
@@ -367,8 +395,12 @@ export default function HistoryPage({ identity }: HistoryPageProps) {
             </div>
           ) : historyOrders.length === 0 ? (
             <div className="history-empty">
-              <p>还没有吃完或者取消的订单。</p>
-              <Link className="history-home-btn" to="/">
+              <p>还没有记录。</p>
+              <Link
+                className="history-home-btn"
+                to="/"
+                state={{ enterFrom: 'left' }}
+              >
                 去点第一单
               </Link>
             </div>

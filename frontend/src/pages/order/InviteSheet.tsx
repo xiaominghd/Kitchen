@@ -125,12 +125,12 @@ export default function InviteSheet({ onClose }: InviteSheetProps) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="inviteTitle"
+        aria-busy={busy}
         tabIndex={-1}
       >
         <header className="invite-head">
           <div>
-            <p className="invite-kicker">邀请</p>
-            <h2 id="inviteTitle">叫朋友来这一桌</h2>
+            <h2 id="inviteTitle">邀请朋友</h2>
           </div>
           <button
             className="invite-close"
@@ -149,7 +149,7 @@ export default function InviteSheet({ onClose }: InviteSheetProps) {
             type="text"
             value={label}
             maxLength={30}
-            placeholder="例如：周末来的朋友"
+            placeholder=""
             onChange={(event) => setLabel(event.target.value)}
           />
           <label htmlFor="inviteHours">有效时长（小时）</label>
@@ -195,13 +195,13 @@ export default function InviteSheet({ onClose }: InviteSheetProps) {
         ) : null}
 
         <section className="invite-list" aria-labelledby="inviteListTitle">
-          <h3 id="inviteListTitle">已经派出的临时码</h3>
+          <h3 id="inviteListTitle">临时码</h3>
           {loading ? (
             <p className="invite-empty" role="status">
               正在读取…
             </p>
           ) : codes.length === 0 ? (
-            <p className="invite-empty">还没有派过临时码。</p>
+            <p className="invite-empty">还没有临时码。</p>
           ) : (
             <ul>
               {codes.map((code) => (

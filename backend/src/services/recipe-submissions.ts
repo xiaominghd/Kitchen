@@ -68,7 +68,8 @@ interface CategoryRow {
 
 interface SubmissionContext {
   tableId: string;
-  codeId: string;
+  /** 个人专属码会话没有访问码，这里允许为 null。 */
+  codeId: string | null;
 }
 
 const SUBMISSION_SELECT = `

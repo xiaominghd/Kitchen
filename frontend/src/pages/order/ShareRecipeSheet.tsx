@@ -19,12 +19,6 @@ const STATUS_LABEL: Record<RecipeSubmissionStatus, string> = {
   rejected: '未通过'
 };
 
-const BUSY_STAGES = [
-  '正在读取这个网页…',
-  '正在整理食材和做法…',
-  '正在保存菜谱草稿…'
-];
-
 const MAX_SOURCE = 2000;
 const MAX_NOTE = 300;
 
@@ -59,7 +53,6 @@ export default function ShareRecipeSheet({ onClose }: ShareRecipeSheetProps) {
   const [source, setSource] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
-  const [busyStage, setBusyStage] = useState(0);
   const [error, setError] = useState('');
   const [submissions, setSubmissions] = useState<RecipeSubmission[]>([]);
   const [loading, setLoading] = useState(true);
@@ -84,19 +77,6 @@ export default function ShareRecipeSheet({ onClose }: ShareRecipeSheetProps) {
       abortRef.current = null;
     };
   }, []);
-
-  useEffect(() => {
-    if (!busy) {
-      setBusyStage(0);
-      return undefined;
-    }
-    const timer = window.setInterval(() => {
-      setBusyStage((stage) =>
-        Math.min(stage + 1, BUSY_STAGES.length - 1)
-      );
-    }, 2800);
-    return () => window.clearInterval(timer);
-  }, [busy]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -134,7 +114,6 @@ export default function ShareRecipeSheet({ onClose }: ShareRecipeSheetProps) {
     const controller = new AbortController();
     abortRef.current = controller;
     setBusy(true);
-    setBusyStage(0);
     setError('');
 
     try {
@@ -177,13 +156,13 @@ export default function ShareRecipeSheet({ onClose }: ShareRecipeSheetProps) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="recipeShareTitle"
+        aria-busy={busy}
         tabIndex={-1}
         data-testid="recipe-share-sheet"
       >
         <header className="recipe-share-head">
           <div>
-            <p className="recipe-share-kicker">分享菜谱</p>
-            <h2 id="recipeShareTitle">发现一道新菜？</h2>
+            <h2 id="recipeShareTitle">分享菜谱</h2>
           </div>
           <button
             className="recipe-share-close"
@@ -196,10 +175,6 @@ export default function ShareRecipeSheet({ onClose }: ShareRecipeSheetProps) {
           </button>
         </header>
 
-        <p className="recipe-share-lead">
-          把小红书、抖音或其他网页的食谱链接粘贴过来。整理成菜谱后，大厨审核通过才会出现在今日菜单。
-        </p>
-
         <form className="recipe-share-form" onSubmit={handleSubmit}>
           <label htmlFor="recipeShareSource">食谱链接或分享文字</label>
           <textarea
@@ -208,7 +183,7 @@ export default function ShareRecipeSheet({ onClose }: ShareRecipeSheetProps) {
             name="recipeShareSource"
             rows={3}
             maxLength={MAX_SOURCE}
-            placeholder="粘贴链接，或 App 里复制出来的整段分享文字"
+            placeholder="粘贴链接或分享文字"
             value={source}
             onChange={(event) => {
               setSource(event.target.value);
@@ -229,19 +204,12 @@ export default function ShareRecipeSheet({ onClose }: ShareRecipeSheetProps) {
             name="recipeShareNote"
             type="text"
             maxLength={MAX_NOTE}
-            placeholder="比如：想做成不辣的 / 这是番茄炒蛋"
+            placeholder=""
             value={note}
             onChange={(event) => setNote(event.target.value)}
             disabled={busy}
             data-testid="recipe-share-note"
           />
-
-          <p className="recipe-share-hint">
-            <Icon name="info" />
-            <span>
-              只读取公开网页文字，不解析视频画面和字幕；读不到时，会结合整段分享文字和你的补充说明。
-            </span>
-          </p>
 
           {error ? (
             <p className="recipe-share-error" role="alert" data-testid="recipe-share-error">
@@ -257,7 +225,6 @@ export default function ShareRecipeSheet({ onClose }: ShareRecipeSheetProps) {
               data-testid="recipe-share-progress"
             >
               <span className="spinner" aria-hidden="true" />
-              {BUSY_STAGES[busyStage]}
             </p>
           ) : null}
 
@@ -283,7 +250,6 @@ export default function ShareRecipeSheet({ onClose }: ShareRecipeSheetProps) {
             </span>
             <div>
               <strong>已经生成《{created.name}》，交给大厨审核了。</strong>
-              <p>大厨确认并上架后，这道菜才会出现在今日菜单里。</p>
               {created.importWarning ? (
                 <small>{created.importWarning}</small>
               ) : null}

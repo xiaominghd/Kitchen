@@ -25,7 +25,7 @@ backend/
       ai.ts                   DeepSeek 菜品资料生成、菜谱草稿整理
       recipe-source.ts        分享链接读取、SSRF 防护、HTML/JSON-LD 菜谱提取
       recipe-submissions.ts   分享菜谱草稿、后厨审核/退回、按桌隔离
-      access.ts               点餐的地方、访问码、会话和管理密码
+      access.ts               点餐的地方、成员/个人专属码、访问码、会话和管理密码
       rate-limit.ts           AI / 登录 / 访问码 / 临时码的进程内限流
       legacy-migration.ts     旧 menu.json / orders.json 迁移逻辑
     validation.ts             文本、ID、严格数字校验
@@ -103,13 +103,14 @@ API Key 只从服务器配置文件读取，不返回浏览器、不写入日志
 服务启动时自动执行幂等 schema 迁移（`CREATE ... IF NOT EXISTS`），并用事务级 advisory lock 避免重复并发建表：
 
 - `categories`、`dishes`、`orders`、`order_items`、`order_photos`、`recipe_submissions`、`app_meta`
-- 访问控制表：`dining_tables`（点餐的地方）、`access_codes`（长期码/临时码）、`order_sessions`（点餐会话）、`admin_sessions`（后厨会话）；默认创建一个 `home` / “小两口食堂”
+- 访问控制表：`dining_tables`（点餐的地方）、`users`（成员、个人专属码、主理人、停用）、`memberships`（成员在每个地方是否后厨）、`access_codes`（旧长期码/临时码）、`order_sessions`（点餐会话，可关联访问码或成员）、`admin_sessions`（旧管理密码会话）；默认创建一个 `home` / “小两口食堂”
 - 分类名 1–16 字；菜名 1–30 字；旧描述/标签/难度/分钟/颜色校验保留
 - 菜品新字段：`image`（null 或 `/uploads/dishes/...`）、`ingredients` jsonb、`calories` 整数 0–5000 或 null
 - `dishes.steps` 是后厨做法步骤（jsonb 字符串数组）：点餐端菜单接口 `/api/menu` 和 SSE 仍不返回它；后厨编辑接口、AI 菜品资料生成和后厨单个菜品详情接口会读写/返回它
 - `orders` 新增 `table_id`（迁移时旧订单全部归入 `home`）；`active_slot` 生成列 + 唯一索引 `orders_one_active_table_unique`，**每个地方**同一时刻允许一个 `pending/accepted/cooking` 订单
 - `orders` 新增用餐记录字段：`title`（订单名称，≤30 字）、`rating`（1–5 或 null）、`review`（≤300 字）；`order_photos` 保存每单最多 6 张用餐照片的文件名和顺序
 - v4.6 起订单表增加用餐记录并创建 `order_photos`；v4.8 起 schema version 为 4，新增 `recipe_submissions`（分享菜谱草稿、来源、审核状态与已上架菜品 id）
+- v4.9 起 schema version 为 5：新增 `users`、`memberships`；`order_sessions` 可关联 `user_id`；`orders` 新增 `created_by_user_id` / `created_by_name` 下单人快照。旧菜单、订单、访问码和管理密码保留
 - 升级时会删除旧约束 `orders_one_active_unique` 并创建按 `table_id` 的新唯一索引；迁移可重复执行
 - 订单号来自 PostgreSQL 序列 `order_number_seq`；全新数据库从 1001 开始
 - `order_items` 保存下单时快照，`dish_id` 不设外键，删除菜品不丢历史
@@ -146,31 +147,35 @@ npm run migrate:legacy
 | --- | --- | --- |
 | GET | `/api/health` | 公开。`{ok, serverTime, db:{status}}`；数据库不可用时返回 503 |
 | GET | `/api/entry/tables` | 公开。入口页使用的点餐地方列表（只含 id/name/emoji/position） |
-| GET | `/api/auth/session` | 公开。当前浏览器的点餐会话、后厨会话状态和管理密码是否已配置 |
-| POST | `/api/auth/redeem` | 公开 + 限流。`{tableId, code}` 兑换长期码/临时码，写入 HttpOnly 点餐 Cookie |
+| GET | `/api/auth/session` | 公开。当前浏览器的点餐会话、后厨会话状态、管理密码是否已配置，以及当前账号的 `kitchen` 权限 |
+| POST | `/api/auth/redeem` | 公开 + 限流。`{tableId, code}` 用个人专属码或旧访问码/临时码进入，写入 HttpOnly 点餐 Cookie |
 | POST | `/api/auth/admin/setup` | 公开 + 限流。首次设置后厨管理密码并登录；已设置则 409 |
 | POST | `/api/auth/admin/login` | 公开 + 限流。管理密码登录，写入 HttpOnly 后厨 Cookie |
 | POST | `/api/auth/logout` | `{scope: "order" \| "admin" \| "all"}` |
-| GET | `/api/access/overview` | 后厨。地方、访问码、临时码默认时长 |
-| POST/PATCH/DELETE | `/api/access/tables[/:id]` | 后厨。新增/改名/删除点餐的地方（有订单不能删，至少保留一个） |
-| PATCH | `/api/access/settings` | 后厨。修改临时码默认时长（1–720 小时） |
-| POST/DELETE | `/api/access/codes[/:id]` | 后厨。新增长期码/临时码，撤销访问码（会话立即失效） |
-| GET/POST/DELETE | `/api/my/codes[/:id]` | 长期码持有人。查看/派出/撤销本桌临时码；临时码持有人 403 |
+| GET | `/api/admin/members` | 主理人/旧管理密码。成员列表和可直接分配的地方 |
+| POST | `/api/admin/members` | 主理人/旧管理密码。新增成员：`{name, isAdmin?, places:[{tableId,isChef}]}`，返回自动生成的个人专属码 |
+| PATCH/DELETE | `/api/admin/members/:id` | 主理人/旧管理密码。改名、主理人、停用/启用、替换地方身份；删除成员 |
+| POST | `/api/admin/members/:id/reset-code` | 主理人/旧管理密码。重置个人专属码，并让该成员的现有会话立即失效 |
+| GET | `/api/access/overview` | 主理人/旧管理密码。地方、旧访问码、临时码默认时长 |
+| POST/PATCH/DELETE | `/api/access/tables[/:id]` | 主理人/旧管理密码。新增/改名/删除点餐的地方（有订单不能删，至少保留一个） |
+| PATCH | `/api/access/settings` | 主理人/旧管理密码。修改临时码默认时长（1–720 小时） |
+| POST/DELETE | `/api/access/codes[/:id]` | 主理人/旧管理密码。新增旧长期码/临时码，撤销访问码（会话立即失效） |
+| GET/POST/DELETE | `/api/my/codes[/:id]` | 点餐成员（含旧长期码持有人）。查看/派出/撤销本桌临时码；临时码持有人 403 |
 | GET | `/api/recipe-submissions` | 点餐会话。自己这一桌分享的菜谱草稿和审核状态 |
 | POST | `/api/recipe-submissions` | 点餐会话 + 限流。`{source, note?}`，读取链接并生成菜谱草稿；返回 201 |
 | GET | `/api/admin/recipe-submissions` | 后厨。全部分享，待审核优先 |
 | POST | `/api/admin/recipe-submissions/:id/reject` | 后厨。退回待审核分享，可带 `note`（≤300 字） |
-| GET | `/api/state` | 点餐会话按自己的地方过滤，管理端看到全部；响应带桌面 `tableId` |
-| GET | `/api/admin/state` | 后厨。全部订单 |
+| GET | `/api/state` | 点餐会话按当前地方过滤；仅旧管理密码会话（没有个人点餐会话时）看到全部；响应带桌面 `tableId` |
+| GET | `/api/admin/state` | 后厨侧：主理人看全部；按地方的后厨只看自己负责地方的订单 |
 | GET | `/api/menu` | 已登录的点餐会话或后厨会话；`{ok, categories, dishes, serverTime}`；点餐端菜单不返回 `steps` |
-| GET | `/api/menu/dishes/:id` | 后厨。单个菜品详情 `{ok, dish}`，包含 `steps` 做法步骤 |
+| GET | `/api/menu/dishes/:id` | 后厨身份（主理人或按地方的后厨）。单个菜品详情 `{ok, dish}`，包含 `steps` 做法步骤 |
 | POST | `/api/menu/categories` | 新建分类，返回 201 + 完整菜单（含 `serverTime`） |
 | PATCH | `/api/menu/categories/:id` | 修改分类，返回完整菜单（含 `serverTime`） |
 | DELETE | `/api/menu/categories/:id` | 删除空分类；使用中/最后一个分类返回 409 |
 | POST | `/api/menu/dishes` | 新建菜品，返回 201 + 完整菜单；支持 `imageData`、`steps`；可选 `recipeSubmissionId`，携带时把对应分享标记为已上架 |
 | PATCH | `/api/menu/dishes/:id` | 修改菜品；支持 `imageData` / `removeImage` / `steps` |
 | DELETE | `/api/menu/dishes/:id` | 删除菜品并清理图片 |
-| POST | `/api/orders` | 创建订单；返回 201 + `{order, orders, serverTime}` |
+| POST | `/api/orders` | 创建订单；记录当前点餐成员（或旧访问码标签）为下单人；返回 201 + `{order, orders, serverTime}` |
 | POST | `/api/orders/:id/items` | 加菜、合并同菜数量 |
 | PATCH | `/api/orders/:id` | 点餐会话或后厨会话：`cancel` / 后厨的 `accept`、`start`、`finish`；点餐会话只能取消自己的订单 |
 | PATCH | `/api/orders/:id/record` | 点餐会话：保存订单名称、1–5 星评分和用餐记录文字 |
@@ -178,22 +183,23 @@ npm run migrate:legacy
 | DELETE | `/api/orders/:id/photos/:photoId` | 点餐会话：删除一张用餐照片并清理文件 |
 | GET | `/api/orders/:id/photos/:photoId` | 该单所属餐桌的点餐会话或后厨会话：读取用餐照片 |
 | POST | `/api/orders/:id/title-suggestion` | 点餐会话：AI 根据这一单的菜品生成订单名称建议，不自动保存 |
-| PATCH | `/api/admin/orders/:id` | 后厨。`accept` / `start` / `finish` / `cancel` |
-| DELETE | `/api/orders/history` | 后厨。清空历史，保留活动单 |
+| PATCH | `/api/admin/orders/:id` | 后厨身份。`accept` / `start` / `finish` / `cancel`；按地方的后厨只能操作自己负责的订单 |
+| DELETE | `/api/orders/history` | 主理人/旧管理密码。清空历史，保留活动单 |
 | GET | `/api/events` | SSE：连接后立即推送订单和菜单；点餐会话只收到本桌订单，之后按桌过滤广播 |
-| GET | `/api/admin/events` | 后厨 SSE：收到全部订单 |
+| GET | `/api/admin/events` | 后厨 SSE：主理人收到全部订单；按地方的后厨只收到自己负责地方的订单 |
 | GET | `/api/notify/status` | 后厨。PushPlus 启用/角色配置状态，不返回 token |
 | GET | `/api/ai/status` | 后厨。`{ok, provider, enabled, configured, model}` |
 | POST | `/api/ai/dish-details` | 后厨。AI 生成简介/配料/热量草稿 |
 | POST | `/api/ai/recommend` | 点餐会话或后厨会话。输入要求，AI 只从当前菜单里推荐菜品 |
 | GET | `/uploads/dishes/:filename` | 公开只读图片，禁止目录列举和路径穿越 |
 
-除表里标注“公开”的接口外，`/api/*` 都要带有效的点餐会话或后厨会话 Cookie：
-- 菜单写接口、访问码管理、后厨菜品详情（`GET /api/menu/dishes/:id`）、菜品 AI 生成（`/api/ai/dish-details`）、通知状态、清空历史、菜谱审核接口和 `/api/admin/*` 只允许后厨管理端；点餐端 AI 推荐（`/api/ai/recommend`）允许点餐会话或后厨会话。
-- 分享菜谱的提交/列表只允许点餐会话，按 `table_id` 隔离；临时码客人也可以分享。后厨能看全部分享。草稿不会通过菜单接口或 SSE 下发给点餐端，只有真正创建菜品后才进入菜单。
-- 订单名称、评分、文字、上传/删除照片和 AI 起名只允许这张订单所属餐桌的点餐会话；后厨可以读取照片和记录，但不能修改。用餐照片 URL 不是公开静态地址，必须带有效会话。
-- 点餐会话只能看/操作自己地方的订单和菜单；临时码会话不能派发临时码，也不能推进订单进度。
-- 后厨管理端和点餐会话各用一个 HttpOnly、SameSite=Lax Cookie；HTTPS 部署时自动加 Secure。
+除表里标注“公开”的接口外，`/api/*` 都要带有效的点餐会话或旧管理密码会话 Cookie：
+- 管理动作（菜单写、成员、访问码、菜谱审核、通知/AI 状态、后厨 AI 生成、清空历史、`/api/access/*`、`/api/admin/members*`）需要主理人或旧管理密码。
+- 后厨工作台（`/api/admin/state`、`/api/admin/events`、`/api/admin/orders/:id`、`/api/menu/dishes/:id`）需要主理人或按地方的“后厨”身份；按地方的后厨只看/操作自己负责地方的订单。点餐端的 AI 推荐允许点餐会话或后厨会话。
+- 分享菜谱的提交/列表只允许点餐会话，按 `table_id` 隔离；临时码客人也可以分享。只有主理人/旧管理密码能在后厨查看和处理全部分享；按地方的大厨不能进入菜谱审核。草稿不会通过菜单接口或 SSE 下发给点餐端，只有真正创建菜品后才进入菜单。
+- 订单名称、评分、文字、上传/删除照片和 AI 起名只允许这张订单所属餐桌的点餐会话；后厨可以读取照片和记录，但不能修改。用餐照片 URL 不是公开静态地址，必须带有效会话；后厨身份按自己负责的地方读取，主理人可读全部。
+- 点餐会话只能看/操作自己当前地方的订单和菜单；临时码会话不能派发临时码，也不能推进订单进度。个人专属码会话如果在该地方有后厨身份，可以通过后厨接口处理自己负责地方的订单。
+- 后厨管理密码和点餐会话仍各用一个 HttpOnly、SameSite=Lax Cookie；HTTPS 部署时自动加 Secure。
 
 ### 菜谱分享与审核
 
@@ -319,11 +325,12 @@ npm run migrate:legacy
 - JSON 方法只接受对象，数组/原始值返回 `BAD_JSON`
 - 错误响应不返回堆栈；未知 500 不返回内部错误信息
 - 上传目录只通过受控 GET 路由访问，未挂载 `express.static`
-- 访问码会话 Cookie：HttpOnly、SameSite=Lax、Path=/；HTTPS 下自动 Secure。会话 token 在数据库中只保存 SHA-256 哈希
-- 管理密码：scrypt 加随机盐，存 `app_meta.admin_auth`；登录/设置、访问码兑换、临时码派发都有进程内限流
+- 点餐会话 Cookie：HttpOnly、SameSite=Lax、Path=/；HTTPS 下自动 Secure。会话 token 在数据库中只保存 SHA-256 哈希
+- 管理密码：scrypt 加随机盐，存 `app_meta.admin_auth`；登录/设置、点餐进入、临时码派发都有进程内限流。旧管理密码保留为恢复凭据，个人主理人可以管理
 - 访问码以 8 位字母数字明文保存（跳过易混淆字符），管理员和同桌长期码持有人需要能查看/复制；撤销访问码会级联删除其会话
-- 临时码到期时间存在 `access_codes.expires_at`；会话到期时间取“30 天”和“码到期时间”的较早值
-- `/kitchen` 的管理密码是唯一的后台凭据，忘记后需删除 `app_meta.admin_auth` 并重启；没有账户体系、找回密码、审计日志或每个成员的独立身份记录
+- 个人专属码同样以 8 位明文保存在 `users.code`，由主理人创建、查看和复制；重置/停用/删除会让该成员的现有会话失效。它和旧访问码一样只适合熟人，不是正式账号密码
+- 临时码到期时间存在 `access_codes.expires_at`；会话到期时间取“30 天”和“码到期时间”的较早值；个人专属码会话固定最多 30 天
+- 主理人是全局角色（`users.is_admin`），按地方的后厨是 `memberships.is_chef`；还没有自助注册、找回密码、审计日志或每个地方单独的主理人
 
 ## 测试
 
@@ -348,13 +355,14 @@ npm test
 - AI 帮我选：点餐会话权限、成功推荐、空要求校验、非法菜品 id 过滤后的失败响应
 - 最后一个分类不可删（含并发）与历史订单快照
 - 访问码权限：长期码/临时码、码与桌匹配、默认时长与上下限、按桌隔离订单和 SSE、临时码不能管理订单、撤销码立即失效、后厨登录/退出
+- 成员账号：个人专属码进入、主理人/按地方后厨权限、订单下单人、停用/启用、重置专属码、删除后保留订单快照、跨地方用餐照片权限
 - 用餐记录：订单名称/评分/文字校验、点餐方权限与跨桌隔离、后厨只读、最多 6 张照片、照片鉴权读取/删除/清空历史清理、AI 起名不自动保存与失败结构
 
-当前验证结果：测试 13/13 通过（本轮另在独立临时库上手工验证了 v2 → v3 schema 升级：旧订单表补字段、约束和照片表，旧订单默认空记录）。
+当前验证结果：测试 15/15 通过（本轮另验证了 v4 → v5 schema 升级：旧访问码会话、旧订单保留，新表/新列/约束齐全且可重复执行）。
 
 ## 已知边界/风险
 
-1. 访问码和统一的后厨管理密码不是账号体系；访问码持有人共享同一桌权限。`/api/entry/tables` 和 `/api/auth/session` 是公开的（只暴露桌名和会话状态），图片 `/uploads/dishes/*` 也仍可凭 URL 读取。`TRUST_PROXY` 默认信任一层 Caddy，如果绕过 Caddy 直接访问，请设为 `0`，否则客户端可伪造 `X-Forwarded-For` 绕过按 IP 的限流。
+1. 成员账号是熟人模式：个人专属码明文存储，没有自助注册/找回密码/审计；主理人是全局角色，菜单所有地方共用；旧长期码不会自动转成员。`/api/entry/tables` 和 `/api/auth/session` 是公开的（只暴露桌名、会话状态和当前账号的 `kitchen` 权限），图片 `/uploads/dishes/*` 也仍可凭 URL 读取。`TRUST_PROXY` 默认信任一层 Caddy，如果绕过 Caddy 直接访问，请设为 `0`，否则客户端可伪造 `X-Forwarded-For` 绕过按 IP 的限流。
 2. DeepSeek/PushPlus 真实调用未在交付验证中使用真实 Key；由 mock 上游测试。上线前需使用部署机安全配置做真实连通性验证。
 3. AI 限流为单进程内存，重启清零，多实例不共享；AI 起名、AI 帮我选和菜品资料生成各有独立限流池。
 4. 图片按文件签名校验类型和声明 MIME，不做完整图像重编码、尺寸解析或恶意内容扫描；不会执行 SVG/HTML。菜品图片仍由后厨上传，用餐照片允许点餐方上传，均受 2.5 MB 上限和会话权限限制。

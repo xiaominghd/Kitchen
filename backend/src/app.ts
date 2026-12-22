@@ -16,6 +16,7 @@ import {
   AccessService,
   ADMIN_SESSION_COOKIE,
   ORDER_SESSION_COOKIE,
+  type AccessTable,
   type OrderIdentity
 } from './services/access';
 import { InMemoryRateLimiter } from './services/rate-limit';
@@ -50,7 +51,17 @@ interface BodyParserError extends Error {
   code?: string;
 }
 
-const ADMIN_SCOPE: OrderScope = { isAdmin: true, tableId: null };
+const ADMIN_SCOPE: OrderScope = { isAdmin: true, tableId: null, allowedTableIds: null };
+
+interface KitchenContext {
+  /** 主理人或旧管理密码：可以管理菜单/成员/访问码，并看到所有地方的订单。 */
+  isAdmin: boolean;
+  /** null 表示全部地方；数组表示只限这些地方的订单（按地方分配的后厨身份）。 */
+  tableIds: string[] | null;
+  places: AccessTable[];
+  userId: string | null;
+  userName: string | null;
+}
 
 function nowIso(): string {
   return new Date().toISOString();
@@ -182,6 +193,44 @@ export function createApp(dependencies: AppDependencies): CreatedApp {
   const loadOrderIdentity = (req: Request): Promise<OrderIdentity | null> =>
     access.getOrderIdentity(readCookie(req, ORDER_SESSION_COOKIE));
 
+  /** 谁能进后厨：主理人、旧管理密码，或在某个地方有“后厨”身份的人。 */
+  const loadKitchenContext = async (
+    req: Request
+  ): Promise<KitchenContext | null> => {
+    const adminSession = await access.isAdminSession(
+      readCookie(req, ADMIN_SESSION_COOKIE)
+    );
+    const order = await loadOrderIdentity(req);
+    if (adminSession) {
+      return {
+        isAdmin: true,
+        tableIds: null,
+        places: await access.listTables(),
+        userId: order?.userId ?? null,
+        userName: order?.userName ?? null
+      };
+    }
+    if (!order?.userId) return null;
+    if (order.isAdmin) {
+      return {
+        isAdmin: true,
+        tableIds: null,
+        places: await access.listTables(),
+        userId: order.userId,
+        userName: order.userName
+      };
+    }
+    const places = await access.listChefTables(order.userId);
+    if (places.length === 0) return null;
+    return {
+      isAdmin: false,
+      tableIds: places.map((place) => place.id),
+      places,
+      userId: order.userId,
+      userName: order.userName
+    };
+  };
+
   const requireAnySession = async (
     req: Request,
     res: Response,
@@ -190,23 +239,46 @@ export function createApp(dependencies: AppDependencies): CreatedApp {
     const order = await loadOrderIdentity(req);
     const admin = await access.isAdminSession(readCookie(req, ADMIN_SESSION_COOKIE));
     if (!admin && !order) {
-      throw httpError(401, '请先输入访问码。', 'AUTH_REQUIRED');
+      throw httpError(401, '请先输入专属码或访问码。', 'AUTH_REQUIRED');
     }
     res.locals.admin = admin;
     res.locals.order = order;
     next();
   };
 
+  /**
+   * 管理权限：旧后厨管理密码，或者个人账号里的“主理人”身份。
+   * 普通顾客和大厨需要管理接口时会被拒绝。
+   */
   const requireAdmin = async (
     req: Request,
     res: Response,
     next: NextFunction
   ): Promise<void> => {
-    const admin = await access.isAdminSession(readCookie(req, ADMIN_SESSION_COOKIE));
-    if (!admin) {
+    const adminSession = await access.isAdminSession(
+      readCookie(req, ADMIN_SESSION_COOKIE)
+    );
+    const order = adminSession ? null : await loadOrderIdentity(req);
+    if (!adminSession && !(order?.userId && order.isAdmin)) {
       throw httpError(401, '请先登录后厨。', 'ADMIN_AUTH_REQUIRED');
     }
     res.locals.admin = true;
+    res.locals.order = null;
+    next();
+  };
+
+  /** 后厨操作权限：主理人/旧管理密码，或按地方分配的“后厨”身份。 */
+  const requireKitchen = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> => {
+    const context = await loadKitchenContext(req);
+    if (!context) {
+      throw httpError(401, '请先登录后厨。', 'ADMIN_AUTH_REQUIRED');
+    }
+    res.locals.kitchen = context;
+    res.locals.admin = context.isAdmin;
     res.locals.order = null;
     next();
   };
@@ -218,7 +290,7 @@ export function createApp(dependencies: AppDependencies): CreatedApp {
   ): Promise<void> => {
     const order = await loadOrderIdentity(req);
     if (!order) {
-      throw httpError(401, '请先输入访问码。', 'AUTH_REQUIRED');
+      throw httpError(401, '请先输入专属码或访问码。', 'AUTH_REQUIRED');
     }
     if (order.role !== 'member') {
       throw httpError(403, '临时码只能点餐，不能邀请别人。', 'FORBIDDEN');
@@ -229,25 +301,50 @@ export function createApp(dependencies: AppDependencies): CreatedApp {
 
   /**
    * 点餐端接口优先按点餐会话隔离；没有点餐会话时允许管理端调用（兼容旧脚本与测试）。
-   * 后厨端需要的全量接口在 /api/admin/* 下，始终按管理端处理。
+   * 后厨侧接口在 /api/admin/* 下，按后厨上下文隔离。
    */
   const orderScope = (res: Response): OrderScope => {
     const order = res.locals.order as OrderIdentity | null | undefined;
     if (order) return { isAdmin: false, tableId: order.tableId };
     if (res.locals.admin === true) return ADMIN_SCOPE;
-    throw httpError(401, '请先输入访问码。', 'AUTH_REQUIRED');
+    throw httpError(401, '请先输入专属码或访问码。', 'AUTH_REQUIRED');
   };
 
-  /** 广播必须带全量订单，各 SSE 连接按自己的餐桌过滤。 */
+  const kitchenScope = (context: KitchenContext): OrderScope => ({
+    isAdmin: true,
+    tableId: null,
+    allowedTableIds: context.isAdmin ? null : context.tableIds ?? []
+  });
+
+  const orderAttribution = (
+    res: Response
+  ): { userId: string | null; name: string } => {
+    const order = res.locals.order as OrderIdentity | null | undefined;
+    if (!order) return { userId: null, name: '' };
+    return {
+      userId: order.userId,
+      name:
+        order.userName ??
+        order.codeLabel ??
+        (order.role === 'guest' ? '访客' : '成员')
+    };
+  };
+
+  /** 广播必须带全量订单，各 SSE 连接按自己能看的地方过滤。 */
   const publishOrders = async (
     scope: OrderScope
   ): Promise<{ orders: Order[]; serverTime: string }> => {
     const allOrders = await orderService.listOrders();
     const serverTime = nowIso();
     eventHub.broadcastOrders({ orders: allOrders, serverTime });
-    const visible = scope.isAdmin
-      ? allOrders
-      : allOrders.filter((order) => order.tableId === scope.tableId);
+    let visible: Order[];
+    if (scope.isAdmin) {
+      visible = Array.isArray(scope.allowedTableIds)
+        ? allOrders.filter((order) => scope.allowedTableIds!.includes(order.tableId))
+        : allOrders;
+    } else {
+      visible = allOrders.filter((order) => order.tableId === scope.tableId);
+    }
     return { orders: visible, serverTime };
   };
 
@@ -313,10 +410,26 @@ export function createApp(dependencies: AppDependencies): CreatedApp {
       access.isAdminSession(readCookie(req, ADMIN_SESSION_COOKIE)),
       loadOrderIdentity(req)
     ]);
+    let kitchen: {
+      allowed: boolean;
+      isAdmin: boolean;
+      places: AccessTable[];
+    } = { allowed: false, isAdmin: false, places: [] };
+    if (admin) {
+      kitchen = { allowed: true, isAdmin: true, places: await access.listTables() };
+    } else if (order?.userId && order.isAdmin) {
+      kitchen = { allowed: true, isAdmin: true, places: await access.listTables() };
+    } else if (order?.userId) {
+      const places = await access.listChefTables(order.userId);
+      if (places.length > 0) {
+        kitchen = { allowed: true, isAdmin: false, places };
+      }
+    }
     res.json({
       ok: true,
       admin: { configured, authenticated: admin },
-      order
+      order,
+      kitchen
     });
   });
 
@@ -325,7 +438,7 @@ export function createApp(dependencies: AppDependencies): CreatedApp {
       redeemLimiter,
       clientKey(req),
       res,
-      '访问码试得太频繁了，请稍后再试。',
+      '专属码或访问码试得太频繁了，请稍后再试。',
       'AUTH_RATE_LIMITED'
     );
     const result = await access.redeemCode(req.body?.tableId, req.body?.code);
@@ -377,6 +490,35 @@ export function createApp(dependencies: AppDependencies): CreatedApp {
       await access.deleteOrderSession(readCookie(req, ORDER_SESSION_COOKIE));
       clearAuthCookie(req, res, ORDER_SESSION_COOKIE);
     }
+    res.json({ ok: true });
+  });
+
+  /* ---------------------------------------------------------------------- */
+  /* 管理端：成员与个人专属码                                                 */
+  /* ---------------------------------------------------------------------- */
+
+  app.get('/api/admin/members', requireAdmin, async (_req, res) => {
+    const overview = await access.memberOverview();
+    res.json({ ok: true, ...overview });
+  });
+
+  app.post('/api/admin/members', requireAdmin, async (req, res) => {
+    const member = await access.createMember(req.body);
+    res.status(201).json({ ok: true, member });
+  });
+
+  app.patch('/api/admin/members/:id', requireAdmin, async (req, res) => {
+    const member = await access.updateMember(routeParam(req.params.id), req.body);
+    res.json({ ok: true, member });
+  });
+
+  app.post('/api/admin/members/:id/reset-code', requireAdmin, async (req, res) => {
+    const member = await access.resetMemberCode(routeParam(req.params.id));
+    res.json({ ok: true, member });
+  });
+
+  app.delete('/api/admin/members/:id', requireAdmin, async (req, res) => {
+    await access.deleteMember(routeParam(req.params.id));
     res.json({ ok: true });
   });
 
@@ -514,7 +656,7 @@ export function createApp(dependencies: AppDependencies): CreatedApp {
   });
 
   // 后厨专用：单个菜品包含做法步骤；点餐端菜单接口仍不返回 steps。
-  app.get('/api/menu/dishes/:id', requireAdmin, async (req, res) => {
+  app.get('/api/menu/dishes/:id', requireKitchen, async (req, res) => {
     const dish = await menuService.getKitchenDish(routeParam(req.params.id));
     if (!dish) {
       throw httpError(404, '没有找到这道菜。', 'DISH_NOT_FOUND');
@@ -528,15 +670,20 @@ export function createApp(dependencies: AppDependencies): CreatedApp {
     res.json({ ok: true, orders, serverTime: nowIso() });
   });
 
-  app.get('/api/admin/state', requireAdmin, async (_req, res) => {
-    const orders = await orderService.listOrders();
+  app.get('/api/admin/state', requireKitchen, async (_req, res) => {
+    const context = res.locals.kitchen as KitchenContext;
+    const orders = await orderService.listOrders(kitchenScope(context));
     res.json({ ok: true, orders, serverTime: nowIso() });
   });
 
   app.get('/api/events', requireAnySession, async (req, res) => {
     const scope = orderScope(res);
     const connection = eventHub.register(req, res, {
-      tableId: scope.isAdmin ? null : scope.tableId
+      tableIds: scope.isAdmin
+        ? scope.allowedTableIds ?? null
+        : scope.tableId
+          ? [scope.tableId]
+          : null
     });
     try {
       const [orders, menu] = await Promise.all([
@@ -554,11 +701,15 @@ export function createApp(dependencies: AppDependencies): CreatedApp {
     }
   });
 
-  app.get('/api/admin/events', requireAdmin, async (req, res) => {
-    const connection = eventHub.register(req, res, { tableId: null });
+  app.get('/api/admin/events', requireKitchen, async (req, res) => {
+    const context = res.locals.kitchen as KitchenContext;
+    const scope = kitchenScope(context);
+    const connection = eventHub.register(req, res, {
+      tableIds: context.isAdmin ? null : context.tableIds
+    });
     try {
       const [orders, menu] = await Promise.all([
-        orderService.listOrders(),
+        orderService.listOrders(scope),
         menuService.getMenu()
       ]);
       const serverTime = nowIso();
@@ -640,7 +791,11 @@ export function createApp(dependencies: AppDependencies): CreatedApp {
 
   app.post('/api/orders', requireAnySession, async (req, res) => {
     const scope = orderScope(res);
-    const result = await orderService.createOrder(req.body, scope);
+    const result = await orderService.createOrder(
+      req.body,
+      scope,
+      orderAttribution(res)
+    );
     const published = await publishOrders(scope);
     try {
       notify.orderCreated(result.order);
@@ -746,12 +901,24 @@ export function createApp(dependencies: AppDependencies): CreatedApp {
   });
 
   app.get('/api/orders/:id/photos/:photoId', requireAnySession, async (req, res) => {
-    const scope = orderScope(res);
-    const filename = await orderService.getPhotoFilename(
-      routeParam(req.params.id),
-      routeParam(req.params.photoId),
-      scope
-    );
+    // 这个地址既被点餐方用来显示照片，也被后厨小票/历史用来显示用餐记录。
+    // 后厨身份按自己负责的地方放行，避免主理人用个人账号切换后看不到其他地方的记录。
+    const kitchen = await loadKitchenContext(req);
+    let filename: string | null = null;
+    if (kitchen) {
+      filename = await orderService.getPhotoFilename(
+        routeParam(req.params.id),
+        routeParam(req.params.photoId),
+        kitchenScope(kitchen)
+      );
+    }
+    if (!filename) {
+      filename = await orderService.getPhotoFilename(
+        routeParam(req.params.id),
+        routeParam(req.params.photoId),
+        orderScope(res)
+      );
+    }
     if (!filename) {
       throw httpError(404, '图片不存在。', 'IMAGE_NOT_FOUND');
     }
@@ -787,9 +954,11 @@ export function createApp(dependencies: AppDependencies): CreatedApp {
     res.json({ ok: true, title });
   });
 
-  app.patch('/api/admin/orders/:id', requireAdmin, async (req, res) => {
-    const result = await orderService.updateOrder(routeParam(req.params.id), req.body, ADMIN_SCOPE);
-    const published = await publishOrders(ADMIN_SCOPE);
+  app.patch('/api/admin/orders/:id', requireKitchen, async (req, res) => {
+    const context = res.locals.kitchen as KitchenContext;
+    const scope = kitchenScope(context);
+    const result = await orderService.updateOrder(routeParam(req.params.id), req.body, scope);
+    const published = await publishOrders(scope);
     try {
       if (result.action === 'accept') {
         notify.orderAccepted(result.order);

@@ -29,6 +29,8 @@ interface OrderRow {
   number: number;
   table_id: string;
   table_name: string;
+  created_by_user_id: string | null;
+  created_by_name: string;
   note: string;
   title: string;
   rating: number | null;
@@ -113,6 +115,9 @@ function mapOrder(row: OrderRow, items: OrderItem[], photos: OrderPhoto[]): Orde
     updatedAt: toIso(row.updated_at)
   };
 
+  if (row.created_by_name.trim()) order.orderedByName = row.created_by_name.trim();
+  if (row.created_by_user_id) order.orderedByUserId = row.created_by_user_id;
+
   const acceptedAt = optionalIso(row.accepted_at);
   if (acceptedAt) order.acceptedAt = acceptedAt;
   const cookingAt = optionalIso(row.cooking_at);
@@ -131,17 +136,38 @@ function mapOrder(row: OrderRow, items: OrderItem[], photos: OrderPhoto[]): Orde
   return order;
 }
 
-async function listOrders(db: Db, tableId?: string | null): Promise<Order[]> {
-  const scoped = typeof tableId === 'string' && tableId.length > 0;
+interface OrderListFilter {
+  tableId?: string | null;
+  tableIds?: string[] | null;
+}
+
+async function listOrders(db: Db, filter: OrderListFilter = {}): Promise<Order[]> {
+  const tableId = filter.tableId;
+  const tableIds = Array.isArray(filter.tableIds) ? filter.tableIds : null;
+  let where = '';
+  let params: unknown[] = [];
+  if (typeof tableId === 'string' && tableId.length > 0) {
+    where = 'WHERE o.table_id = $1';
+    params = [tableId];
+  } else if (tableIds) {
+    if (tableIds.length === 0) {
+      where = 'WHERE false';
+    } else {
+      where = 'WHERE o.table_id = ANY($1::text[])';
+      params = [tableIds];
+    }
+  }
   const ordersResult = await db.query<OrderRow>(
-    `SELECT o.id, o.number, o.table_id, t.name AS table_name, o.note, o.title, o.rating, o.review,
+    `SELECT o.id, o.number, o.table_id, t.name AS table_name,
+            o.created_by_user_id, o.created_by_name,
+            o.note, o.title, o.rating, o.review,
             o.serve_after_minutes, o.status, o.created_at, o.updated_at, o.accepted_at,
             o.cooking_at, o.done_at, o.cancelled_at, o.cancelled_by, o.cancel_reason, o.last_added_at
      FROM orders o
      JOIN dining_tables t ON t.id = o.table_id
-     ${scoped ? 'WHERE o.table_id = $1' : ''}
+     ${where}
      ORDER BY o.created_at DESC, o.number DESC`,
-    scoped ? [tableId] : []
+    params
   );
   if (ordersResult.rows.length === 0) return [];
 
@@ -191,7 +217,9 @@ async function listOrders(db: Db, tableId?: string | null): Promise<Order[]> {
 
 async function getOrderById(db: Db, id: string): Promise<Order | null> {
   const orderResult = await db.query<OrderRow>(
-    `SELECT o.id, o.number, o.table_id, t.name AS table_name, o.note, o.title, o.rating, o.review,
+    `SELECT o.id, o.number, o.table_id, t.name AS table_name,
+            o.created_by_user_id, o.created_by_name,
+            o.note, o.title, o.rating, o.review,
             o.serve_after_minutes, o.status, o.created_at, o.updated_at, o.accepted_at,
             o.cooking_at, o.done_at, o.cancelled_at, o.cancelled_by, o.cancel_reason, o.last_added_at
      FROM orders o
@@ -365,27 +393,49 @@ async function trimHistory(client: PoolClient): Promise<void> {
 async function readOrderState(
   client: PoolClient,
   orderId: string,
-  scopeTableId: string | null
+  scope: OrderScope
 ): Promise<{ order: Order; orders: Order[] }> {
   const order = await getOrderById(client, orderId);
   if (!order) {
     // 在事务中刚写入的订单正常不会走到这里；保持稳定的错误响应。
     throw httpError(500, '服务器开小差了，请稍后再试。', 'INTERNAL_ERROR');
   }
-  return { order, orders: await listOrders(client, scopeTableId) };
+  return { order, orders: await listOrders(client, listFilterForScope(scope)) };
 }
 
 export interface OrderScope {
-  /** true 表示后厨管理端，可以看到并操作所有地方的订单。 */
+  /** true 表示后厨侧身份，可以推进订单状态；false 表示点餐方（只能取消自己的待接单订单）。 */
   isAdmin: boolean;
-  /** 点餐方会话所属的地方；管理端为 null。 */
+  /** 点餐方会话所属的地方；后厨侧为 null。 */
   tableId: string | null;
+  /**
+   * 后厨侧可以看到的地方范围；null/undefined 表示全部（主理人或旧管理密码），
+   * 数组表示只限这些地方（按地方分配的大厨）。
+   */
+  allowedTableIds?: string[] | null;
 }
 
-const ADMIN_SCOPE: OrderScope = { isAdmin: true, tableId: null };
+const ADMIN_SCOPE: OrderScope = { isAdmin: true, tableId: null, allowedTableIds: null };
+
+function listFilterForScope(scope: OrderScope): OrderListFilter {
+  if (scope.isAdmin) {
+    return {
+      tableIds: Array.isArray(scope.allowedTableIds) ? scope.allowedTableIds : null
+    };
+  }
+  return { tableId: scopeTableForQuery(scope) };
+}
 
 function assertCodeAllowed(orderTableId: string, scope: OrderScope): void {
-  if (scope.isAdmin) return;
+  if (scope.isAdmin) {
+    if (
+      Array.isArray(scope.allowedTableIds) &&
+      !scope.allowedTableIds.includes(orderTableId)
+    ) {
+      throw httpError(404, '没有找到这一单。', 'ORDER_NOT_FOUND');
+    }
+    return;
+  }
   if (scope.tableId !== orderTableId) {
     throw httpError(404, '没有找到这一单。', 'ORDER_NOT_FOUND');
   }
@@ -423,7 +473,7 @@ export class OrderService {
   }
 
   async listOrders(scope: OrderScope = ADMIN_SCOPE): Promise<Order[]> {
-    return listOrders(this.pool, scopeTableForQuery(scope));
+    return listOrders(this.pool, listFilterForScope(scope));
   }
 
   async getOrder(id: string): Promise<Order | null> {
@@ -465,7 +515,8 @@ export class OrderService {
 
   async createOrder(
     input: unknown,
-    scope: OrderScope = ADMIN_SCOPE
+    scope: OrderScope = ADMIN_SCOPE,
+    attribution: { userId?: string | null; name?: string } = {}
   ): Promise<{ order: Order; orders: Order[] }> {
     if (!isPlainObject(input)) {
       throw httpError(400, '请求格式不正确。', 'BAD_JSON');
@@ -528,9 +579,19 @@ export class OrderService {
       try {
         await client.query(
           `INSERT INTO orders
-            (id, number, table_id, note, serve_after_minutes, status, created_at, updated_at)
-           VALUES ($1, $2, $3, $4, $5, 'pending', $6, $6)`,
-          [id, numberResult.rows[0].number, tableId, note, serveAfterMinutes, now]
+            (id, number, table_id, note, serve_after_minutes, status, created_at, updated_at,
+             created_by_user_id, created_by_name)
+           VALUES ($1, $2, $3, $4, $5, 'pending', $6, $6, $7, $8)`,
+          [
+            id,
+            numberResult.rows[0].number,
+            tableId,
+            note,
+            serveAfterMinutes,
+            now,
+            attribution.userId ?? null,
+            (attribution.name ?? '').trim().slice(0, 40)
+          ]
         );
       } catch (error) {
         if (isUniqueViolation(error, 'orders_one_active_table_unique')) {
@@ -552,7 +613,7 @@ export class OrderService {
       }
 
       await trimHistory(client);
-      const state = await readOrderState(client, id, scopeTableForQuery(scope));
+      const state = await readOrderState(client, id, scope);
       return state;
     });
   }
@@ -651,7 +712,7 @@ export class OrderService {
         [orderId, now]
       );
       await trimHistory(client);
-      const state = await readOrderState(client, orderId, scopeTableForQuery(scope));
+      const state = await readOrderState(client, orderId, scope);
       return { ...state, incoming };
     });
   }
@@ -708,7 +769,7 @@ export class OrderService {
           [orderId, now, requestedBy, reason]
         );
         await trimHistory(client);
-        const state = await readOrderState(client, orderId, scopeTableForQuery(scope));
+        const state = await readOrderState(client, orderId, scope);
         return {
           ...state,
           action: 'cancel',
@@ -730,7 +791,7 @@ export class OrderService {
         [orderId, transition.to, now]
       );
       await trimHistory(client);
-      const state = await readOrderState(client, orderId, scopeTableForQuery(scope));
+      const state = await readOrderState(client, orderId, scope);
       return { ...state, action };
     });
   }
@@ -775,7 +836,7 @@ export class OrderService {
         'UPDATE orders SET title = $2, rating = $3, review = $4, updated_at = now() WHERE id = $1',
         [orderId, title, rating, review]
       );
-      return readOrderState(client, orderId, scopeTableForQuery(scope));
+      return readOrderState(client, orderId, scope);
     });
   }
 
@@ -827,7 +888,7 @@ export class OrderService {
           [photoId, orderId, filename, positionResult.rows[0]?.position ?? 0]
         );
         await client.query('UPDATE orders SET updated_at = now() WHERE id = $1', [orderId]);
-        return readOrderState(client, orderId, scopeTableForQuery(scope));
+        return readOrderState(client, orderId, scope);
       });
     } catch (error) {
       if (savedFilename) {
@@ -874,7 +935,7 @@ export class OrderService {
         photoId
       ]);
       await client.query('UPDATE orders SET updated_at = now() WHERE id = $1', [orderId]);
-      const state = await readOrderState(client, orderId, scopeTableForQuery(scope));
+      const state = await readOrderState(client, orderId, scope);
       return { ...state, filename: photo.filename };
     });
 

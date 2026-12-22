@@ -190,8 +190,7 @@ export default function AiPickSheet({
               <AiMark />
             </span>
             <div>
-              <p className="ai-pick-kicker">AI 帮我选</p>
-              <h2 id="aiPickTitle">{result ? 'AI 选好了' : '想吃点什么？'}</h2>
+              <h2 id="aiPickTitle">AI 帮我选</h2>
             </div>
           </div>
           <button
@@ -208,7 +207,6 @@ export default function AiPickSheet({
         {result ? (
           <div className="ai-result" data-testid="ai-result">
             <div className="ai-result-head">
-              <span className="ai-result-label">推荐结果</span>
               {hasCart ? (
                 <button
                   className="ai-result-retry"
@@ -226,13 +224,6 @@ export default function AiPickSheet({
             >
               {result.summary}
             </p>
-            {activeOrderNumber != null ? (
-              <p className="ai-result-target" data-testid="ai-result-target">
-                {hasCart ? '替换已选后，菜会加入' : '这些菜会加入'}正在进行的订单{' '}
-                <strong>#{activeOrderNumber}</strong>
-              </p>
-            ) : null}
-
             <ul className="ai-result-list" aria-label="AI 推荐结果">
               {result.items.map((item) => (
                 <li
@@ -312,7 +303,7 @@ export default function AiPickSheet({
                 name="aiPickInput"
                 rows={3}
                 maxLength={200}
-                placeholder="比如：想吃低卡的简餐 / 清淡一点 / 两个人吃"
+                placeholder="低卡、清淡、两人吃…"
                 value={requirements}
                 onChange={(event) => {
                   setRequirements(event.target.value);

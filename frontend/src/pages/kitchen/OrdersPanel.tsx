@@ -31,7 +31,7 @@ export interface OrdersPanelProps {
   onSyncAll: () => Promise<boolean>;
   askConfirm: (options: ConfirmOptions) => Promise<boolean>;
   pushToast: (message: string, type?: ToastType) => void;
-  onGoMenu: () => void;
+  onGoMenu?: () => void;
   onOpenDish: (dishId: string, name: string) => void;
   onOpenRecord: (order: Order) => void;
 }
@@ -87,7 +87,6 @@ function OrderTicket({
               type="button"
               onClick={() => onOpenRecord(order)}
               data-testid={`open-record-${order.id}`}
-              title="查看客人写的用餐记录"
             >
               <Icon name="camera" /> 用餐记录
             </button>
@@ -105,6 +104,11 @@ function OrderTicket({
         <span className="k-ticket-meta">
           <Icon name="clock" /> {fmtTime(order.createdAt)} 下单
         </span>
+        {order.orderedByName ? (
+          <span className="k-ticket-meta" data-testid={`order-by-${order.id}`}>
+            <Icon name="users" /> {order.orderedByName} 点的
+          </span>
+        ) : null}
         <span className="k-ticket-meta">
           <Icon name="cart" /> 共 {sumQty(order.items)} 份
         </span>
@@ -127,7 +131,6 @@ function OrderTicket({
                 type="button"
                 onClick={() => onOpenDish(item.id, item.name || '菜品详情')}
                 disabled={!item.id}
-                title="查看菜品详情和做法"
                 aria-label={`查看${item.name || '菜品'}的做法`}
                 data-action="open-dish"
                 data-id={item.id}
@@ -343,18 +346,17 @@ export function OrdersPanel({
                 <span className="k-idle-art" aria-hidden="true">
                   🍳
                 </span>
-                <div className="k-idle-copy">
-                  <h3 className="k-idle-title">厨房暂时待命</h3>
-                </div>
-                <button
-                  className="k-btn k-btn-ghost k-btn-sm"
-                  type="button"
-                  onClick={onGoMenu}
-                  data-action="go-menu"
-                  data-testid="go-menu"
-                >
-                  菜单管理
-                </button>
+                {onGoMenu ? (
+                  <button
+                    className="k-btn k-btn-ghost k-btn-sm"
+                    type="button"
+                    onClick={onGoMenu}
+                    data-action="go-menu"
+                    data-testid="go-menu"
+                  >
+                    菜单管理
+                  </button>
+                ) : null}
               </div>
             )}
           </div>
